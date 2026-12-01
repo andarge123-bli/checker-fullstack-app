@@ -1,0 +1,8 @@
+{
+  "name": "Checkers Arena",
+  "description": "Competitive multiplayer Russian and Ethiopian checkers platform with virtual credit wallets, tournaments, Elo leaderboards, and Amharic localization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
