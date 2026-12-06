@@ -54,11 +54,15 @@ const ArenaShell: React.FC = () => {
 
   const startPracticeFromTutorial = async () => {
     if (!me) return;
-    const res = await authedFetch<{ game: { id: string } }>('/api/v1/games/practice', {
-      method: 'POST',
-      body: JSON.stringify({ variantCode: 'RUSSIAN' }),
-    });
-    openGame(res.game.id);
+    try {
+      const res = await authedFetch<{ game: { id: string } }>('/api/v1/games/practice', {
+        method: 'POST',
+        body: JSON.stringify({ variantCode: 'RUSSIAN' }),
+      });
+      openGame(res.game.id);
+    } catch {
+      setRoute('play');
+    }
   };
 
   if (authLoading) {

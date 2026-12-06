@@ -104,7 +104,7 @@ export const TournamentsView: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowCreate((v) => !v)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             {t.tournaments.createTitle}
@@ -165,7 +165,7 @@ export const TournamentsView: React.FC = () => {
           <div className="sm:col-span-2">
             <button
               type="submit"
-              className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold"
+              className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold whitespace-nowrap"
             >
               {t.tournaments.createBtn}
             </button>
@@ -188,7 +188,7 @@ export const TournamentsView: React.FC = () => {
                     {item.name}
                   </h2>
                   <p className="text-xs font-mono text-slate-500">
-                    {item.variantCode} · {(t.tournaments.formats as any)[item.format] || item.format} ·{' '}
+                    {t.game.damaTitle} · {(t.tournaments.formats as any)[item.format] || item.format} ·{' '}
                     {item.status}
                   </p>
                 </div>
@@ -218,7 +218,7 @@ export const TournamentsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleRegister(item.id)}
-                      className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                      className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap"
                     >
                       {t.tournaments.registerBtn}
                     </button>
@@ -228,7 +228,7 @@ export const TournamentsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleViewDetails(item.id)}
-                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium"
+                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium whitespace-nowrap"
                 >
                   {t.tournaments.viewDetailsBtn}
                 </button>
@@ -237,7 +237,7 @@ export const TournamentsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleStartTournament(item.id)}
-                    className="px-4 py-2 rounded-lg border border-amber-500/40 text-amber-600 dark:text-amber-400 text-xs font-medium"
+                    className="px-4 py-2 rounded-lg border border-amber-500/40 text-amber-600 dark:text-amber-400 text-xs font-medium whitespace-nowrap"
                   >
                     {t.tournaments.startTournamentBtn}
                   </button>
@@ -310,14 +310,13 @@ export const TournamentsView: React.FC = () => {
 
 export const LeaderboardView: React.FC = () => {
   const { t, language } = useApp();
-  const [variant, setVariant] = useState<'RUSSIAN' | 'ETHIOPIAN'>('RUSSIAN');
   const [players, setPlayers] = useState<any[]>([]);
 
   useEffect(() => {
-    apiFetch<{ players: any[] }>(`/api/v1/leaderboard?variant=${variant}`)
+    apiFetch<{ players: any[] }>('/api/v1/leaderboard')
       .then((res) => setPlayers(res.players || []))
       .catch(() => {});
-  }, [variant]);
+  }, []);
 
   return (
     <div className="space-y-6">
@@ -329,30 +328,9 @@ export const LeaderboardView: React.FC = () => {
           <p className="text-sm text-slate-500 dark:text-slate-400">{t.leaderboard.subtitle}</p>
         </div>
 
-        <div className="flex items-center p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800/80">
-          <button
-            type="button"
-            onClick={() => setVariant('RUSSIAN')}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-              variant === 'RUSSIAN'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            {t.leaderboard.russianTab}
-          </button>
-          <button
-            type="button"
-            onClick={() => setVariant('ETHIOPIAN')}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-              variant === 'ETHIOPIAN'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            {t.leaderboard.ethiopianTab}
-          </button>
-        </div>
+        <span className="px-3 py-1.5 rounded-lg bg-slate-200/70 dark:bg-slate-800/80 text-xs font-semibold text-slate-900 dark:text-white">
+          {t.leaderboard.damaTab}
+        </span>
       </div>
 
       <div className="rounded-xl bg-white dark:bg-[#131924] border border-slate-200 dark:border-slate-800 overflow-x-auto">
@@ -375,10 +353,7 @@ export const LeaderboardView: React.FC = () => {
                   <span className="text-xs font-mono text-slate-500">@{p.username}</span>
                 </td>
                 <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
-                  {formatLocalizedNumber(
-                    variant === 'RUSSIAN' ? p.russianRating : p.ethiopianRating,
-                    language
-                  )}
+                  {formatLocalizedNumber(p.russianRating, language)}
                 </td>
                 <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-slate-600 dark:text-slate-300">
                   {p.wins} / {p.losses} / {p.draws}

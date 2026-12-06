@@ -13,7 +13,7 @@ publicRouter.get('/health', (_req, res) => {
 publicRouter.get('/bootstrap', async (_req, res) => {
   try {
     await ensurePlatformBootstrapped();
-    const variants = await db.select().from(gameVariants);
+    const variants = await db.select().from(gameVariants).where(eq(gameVariants.code, 'RUSSIAN'));
     const rulesets = await db
       .select()
       .from(rulesetVersions)
@@ -27,14 +27,9 @@ publicRouter.get('/bootstrap', async (_req, res) => {
   }
 });
 
-publicRouter.get('/leaderboard', async (req, res) => {
+publicRouter.get('/leaderboard', async (_req, res) => {
   try {
     await ensurePlatformBootstrapped();
-    const variant = String(req.query.variant || 'RUSSIAN').toUpperCase();
-    const orderCol =
-      variant === 'ETHIOPIAN'
-        ? desc(playerProfiles.ethiopianRating)
-        : desc(playerProfiles.russianRating);
 
     const rows = await db
       .select({
@@ -43,7 +38,6 @@ publicRouter.get('/leaderboard', async (req, res) => {
         displayName: playerProfiles.displayName,
         avatarUrl: playerProfiles.avatarUrl,
         russianRating: playerProfiles.russianRating,
-        ethiopianRating: playerProfiles.ethiopianRating,
         totalGames: playerProfiles.totalGames,
         wins: playerProfiles.wins,
         losses: playerProfiles.losses,
@@ -51,10 +45,10 @@ publicRouter.get('/leaderboard', async (req, res) => {
         isOnline: playerProfiles.isOnline,
       })
       .from(playerProfiles)
-      .orderBy(orderCol)
+      .orderBy(desc(playerProfiles.russianRating))
       .limit(50);
 
-    res.json({ variant, players: rows });
+    res.json({ variant: 'RUSSIAN', players: rows });
   } catch (error) {
     console.error('Leaderboard error:', error);
     res.status(500).json({ error: 'Failed to load leaderboard' });

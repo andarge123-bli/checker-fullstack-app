@@ -9,6 +9,7 @@ import {
   type PlayerColor,
   type RulesetConfig,
 } from '../engine/index.ts';
+import { formatLocalizedCredits } from '../i18n/index.ts';
 import { playBoardSound } from '../utils/sound.ts';
 import { CheckersBoard } from './CheckersBoard.tsx';
 
@@ -20,7 +21,7 @@ function formatClock(ms: number): string {
 }
 
 export const GameView: React.FC = () => {
-  const { activeGameId, me, t, socket, socketConnected, authedFetch, setRoute, openGame, refreshMe } =
+  const { activeGameId, bootstrap, me, t, language, socket, socketConnected, authedFetch, setRoute, openGame, refreshMe } =
     useApp();
 
   const [details, setDetails] = useState<any | null>(null);
@@ -31,6 +32,8 @@ export const GameView: React.FC = () => {
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [nowTick, setNowTick] = useState(Date.now());
+
+  const creditDisplay = bootstrap?.settings?.credit_display;
 
   const loadGame = useCallback(async () => {
     if (!activeGameId) return;
@@ -50,24 +53,28 @@ export const GameView: React.FC = () => {
     loadGame();
   }, [loadGame]);
 
+  const applySoundForUpdate = useCallback((prev: any, payload: any) => {
+    if (prev && payload?.moves?.length > (prev?.moves?.length || 0)) {
+      const last = payload.moves[payload.moves.length - 1];
+      if (payload.game?.status === 'FINISHED') {
+        playBoardSound('win');
+      } else if (last?.promoted) {
+        playBoardSound('promote');
+      } else if (Array.isArray(last?.capturedPositionsJson) && last.capturedPositionsJson.length > 0) {
+        playBoardSound('capture');
+      } else {
+        playBoardSound('move');
+      }
+    }
+  }, []);
+
   useEffect(() => {
     if (!socket || !activeGameId) return;
     socket.emit('game:join', { gameId: activeGameId });
 
     const onState = (payload: any) => {
       setDetails((prev: any) => {
-        if (prev && payload?.moves?.length > (prev?.moves?.length || 0)) {
-          const last = payload.moves[payload.moves.length - 1];
-          if (payload.game?.status === 'FINISHED') {
-            playBoardSound('win');
-          } else if (last?.promoted) {
-            playBoardSound('promote');
-          } else if (Array.isArray(last?.capturedPositionsJson) && last.capturedPositionsJson.length > 0) {
-            playBoardSound('capture');
-          } else {
-            playBoardSound('move');
-          }
-        }
+        applySoundForUpdate(prev, payload);
         return payload;
       });
       if (payload?.game?.status === 'FINISHED') {
@@ -94,13 +101,38 @@ export const GameView: React.FC = () => {
       socket.off('game:opponent_disconnected', onDisc);
       socket.off('game:opponent_reconnected', onReconn);
     };
-  }, [socket, activeGameId, refreshMe, t.common.errorGeneric]);
+  }, [socket, activeGameId, refreshMe, t.common.errorGeneric, applySoundForUpdate]);
 
   useEffect(() => {
     if (details?.game?.status !== 'ACTIVE') return;
     const timer = setInterval(() => setNowTick(Date.now()), 500);
     return () => clearInterval(timer);
   }, [details?.game?.status]);
+
+  // Trigger natural ~850ms bot turn fallback if Socket.IO hasn't delivered the bot's move yet
+  useEffect(() => {
+    const g = details?.game;
+    if (!g || !g.isVsPracticeBot || g.status !== 'ACTIVE' || g.currentTurn !== 'BLACK') return;
+
+    const timer = setTimeout(async () => {
+      try {
+        const updated = await authedFetch<any>(`/api/v1/games/${g.id}/bot-move`, {
+          method: 'POST',
+        });
+        setDetails((prev: any) => {
+          applySoundForUpdate(prev, updated);
+          return updated;
+        });
+        if (updated?.game?.status === 'FINISHED') {
+          refreshMe();
+        }
+      } catch {
+        // Ignore transient bot fallback error
+      }
+    }, 900);
+
+    return () => clearTimeout(timer);
+  }, [details?.game?.id, details?.game?.isVsPracticeBot, details?.game?.status, details?.game?.currentTurn, details?.game?.moveCount, authedFetch, applySoundForUpdate, refreshMe]);
 
   const game = details?.game;
   const userId = me?.user?.id;
@@ -177,7 +209,10 @@ export const GameView: React.FC = () => {
             expectedMoveNumber: game.moveCount,
           }),
         });
-        setDetails(updated);
+        setDetails((prev: any) => {
+          applySoundForUpdate(prev, updated);
+          return updated;
+        });
       } catch (err: any) {
         setError(err?.message || t.common.errorGeneric);
       }
@@ -224,7 +259,7 @@ export const GameView: React.FC = () => {
   const handleNewPractice = async () => {
     const res = await authedFetch<{ game: { id: string } }>('/api/v1/games/practice', {
       method: 'POST',
-      body: JSON.stringify({ variantCode: game?.variantCode || 'RUSSIAN' }),
+      body: JSON.stringify({}),
     });
     openGame(res.game.id);
   };
@@ -269,6 +304,9 @@ export const GameView: React.FC = () => {
     game.drawOfferedByUserId &&
     game.drawOfferedByUserId !== userId;
 
+  const isBotThinking =
+    game.isVsPracticeBot && game.status === 'ACTIVE' && game.currentTurn === 'BLACK';
+
   return (
     <div className="space-y-6">
       {/* Top Arena Metadata Bar */}
@@ -284,11 +322,17 @@ export const GameView: React.FC = () => {
           </button>
           <span className="text-slate-400">·</span>
           <span className="text-sm font-semibold text-slate-900 dark:text-white">
-            {game.variantCode}
+            {t.game.damaTitle}
           </span>
-          <span className="text-xs font-mono text-slate-500">
-            {t.game.rulesetVersionLabel}: {game.rulesetVersion}
-          </span>
+          {!game.isVsPracticeBot && (
+            <>
+              <span className="text-slate-400">·</span>
+              <span className="text-xs font-mono text-amber-600 dark:text-amber-400 font-semibold">
+                {t.game.stakeLabel}:{' '}
+                {formatLocalizedCredits(game.entryFeeCredits ?? 0, language, creditDisplay)}
+              </span>
+            </>
+          )}
         </div>
 
         <div className="flex items-center gap-2 text-xs font-mono">
@@ -403,7 +447,11 @@ export const GameView: React.FC = () => {
                     isMyTurn ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-300'
                   }`}
                 >
-                  {isMyTurn ? t.game.yourTurn : t.game.opponentTurn}
+                  {isMyTurn
+                    ? t.game.yourTurn
+                    : isBotThinking
+                      ? t.game.botThinking
+                      : t.game.opponentTurn}
                 </p>
                 {hasMandatoryCapture && isMyTurn && (
                   <p className="text-xs text-amber-600 dark:text-amber-400">
@@ -440,7 +488,7 @@ export const GameView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setConfirmResignOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-medium"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-medium whitespace-nowrap"
                     >
                       <Flag className="w-3.5 h-3.5" />
                       {t.game.resignBtn}
@@ -449,7 +497,7 @@ export const GameView: React.FC = () => {
                       <button
                         type="button"
                         onClick={handleOfferDraw}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium whitespace-nowrap"
                       >
                         <Handshake className="w-3.5 h-3.5" />
                         {t.game.offerDrawBtn}
@@ -459,7 +507,7 @@ export const GameView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setReportOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-white text-xs font-medium"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-white text-xs font-medium whitespace-nowrap"
                       >
                         <ShieldAlert className="w-3.5 h-3.5" />
                         {t.game.reportPlayerBtn}
@@ -496,6 +544,11 @@ export const GameView: React.FC = () => {
                 <h2 className="text-xl font-display font-bold text-slate-900 dark:text-white">
                   {resultHeadline}
                 </h2>
+                {game.resultType === 'DRAW' && game.entryFeeCredits > 0 && !game.isVsPracticeBot && (
+                  <p className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-300">
+                    {t.game.drawRefundBanner}
+                  </p>
+                )}
                 {game.resultType === 'RESIGNATION' && (
                   <p className="text-xs text-slate-500">{t.game.resultResignation}</p>
                 )}
@@ -506,7 +559,7 @@ export const GameView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setRoute('play')}
-                    className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
+                    className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap"
                   >
                     {t.game.backToLobby}
                   </button>
@@ -514,7 +567,7 @@ export const GameView: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleNewPractice}
-                      className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium"
+                      className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium whitespace-nowrap"
                     >
                       {t.game.playAgainPractice}
                     </button>

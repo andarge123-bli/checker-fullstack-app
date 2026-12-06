@@ -22,10 +22,12 @@ export function formatLocalizedNumber(value: number, lang: LanguageCode): string
 export function formatLocalizedCredits(
   amount: number,
   lang: LanguageCode,
-  creditName?: { en: string; am: string }
+  creditName?: { en?: string; am?: string; nameEn?: string; nameAm?: string }
 ): string {
   const formatted = formatLocalizedNumber(amount, lang);
-  const label = lang === 'am' ? creditName?.am || 'ክሬዲት' : creditName?.en || 'Credits';
+  const amLabel = creditName?.nameAm || creditName?.am || 'ብር';
+  const enLabel = creditName?.nameEn || creditName?.en || 'Birr';
+  const label = lang === 'am' ? amLabel : enLabel;
   return `${formatted} ${label}`;
 }
 

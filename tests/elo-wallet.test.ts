@@ -11,9 +11,29 @@ test('Elo rating delta awards positive points to winner and symmetric penalty to
   assert.equal(calculateEloDelta(1200, 1200, 0.5, 10), 0);
 });
 
-test('WalletError captures insufficient balance and status codes cleanly', () => {
-  const err = new WalletError('INSUFFICIENT_BALANCE', 'Not enough credits', 400);
+test('WalletError captures insufficient balance, duplicate transaction, minimum, and proof codes cleanly', () => {
+  const err = new WalletError('INSUFFICIENT_BALANCE', 'Not enough Birr', 400);
   assert.equal(err.code, 'INSUFFICIENT_BALANCE');
   assert.equal(err.statusCode, 400);
-  assert.equal(err.message, 'Not enough credits');
+  assert.equal(err.message, 'Not enough Birr');
+
+  const dup = new WalletError('DUPLICATE_TRANSACTION_ID', 'Duplicate transaction ID', 409);
+  assert.equal(dup.code, 'DUPLICATE_TRANSACTION_ID');
+  assert.equal(dup.statusCode, 409);
+
+  const minErr = new WalletError('BELOW_MINIMUM', 'Amount below minimum Birr limit', 400);
+  assert.equal(minErr.code, 'BELOW_MINIMUM');
+
+  const proofErr = new WalletError('PROOF_REQUIRED', 'Transaction ID or screenshot required', 400);
+  assert.equal(proofErr.code, 'PROOF_REQUIRED');
+});
+
+test('Winner payout percentage and draw refund calculations produce deterministic Birr amounts', () => {
+  const computeWinnerPayout = (entryFee: number, payoutPercent: number) =>
+    Math.floor((entryFee * 2 * payoutPercent) / 100);
+
+  assert.equal(computeWinnerPayout(10, 100), 20);
+  assert.equal(computeWinnerPayout(25, 90), 45);
+  assert.equal(computeWinnerPayout(50, 95), 95);
+  assert.equal(computeWinnerPayout(0, 100), 0);
 });

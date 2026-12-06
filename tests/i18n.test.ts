@@ -47,10 +47,10 @@ test('Amharic dictionary renders authentic Ethiopic Unicode script', () => {
   assert.ok(ethiopicRegex.test(dictionaries.am.landing.heroTitle));
 });
 
-test('Localization formatters format numbers, credits, and dates for am and en', () => {
+test('Localization formatters format numbers, Birr amounts, and dates for am and en', () => {
   assert.ok(formatLocalizedNumber(1250, 'en').includes('1,250'));
-  assert.ok(formatLocalizedCredits(500, 'am').includes('ክሬዲት'));
-  assert.ok(formatLocalizedCredits(500, 'en').includes('Credits'));
+  assert.ok(formatLocalizedCredits(500, 'am').includes('ብር'));
+  assert.ok(formatLocalizedCredits(500, 'en').includes('Birr'));
   assert.ok(formatLocalizedDateTime('2026-12-01T10:00:00Z', 'am').length > 0);
   assert.ok(formatLocalizedDateTime('2026-12-01T10:00:00Z', 'en').length > 0);
 });

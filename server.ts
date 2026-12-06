@@ -16,7 +16,7 @@ async function startServer() {
   const server = http.createServer(app);
 
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '4mb' }));
 
   // Versioned REST API v1
   app.use('/api/v1', publicRouter);
@@ -28,8 +28,11 @@ async function startServer() {
 
   // Global API error handler
   app.use('/api', (err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (err?.type === 'entity.too.large') {
+      return res.status(413).json({ error: 'Uploaded file or payload is too large (max 4MB).' });
+    }
     console.error('Unhandled API error:', err);
-    res.status(err?.statusCode || 500).json({ error: 'Internal server error' });
+    res.status(err?.statusCode || err?.status || 500).json({ error: err?.message || 'Internal server error' });
   });
 
   attachSocketServer(server);
@@ -60,6 +63,10 @@ async function startServer() {
     console.log(`Checkers Arena server listening on http://0.0.0.0:${port}`);
   });
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled promise rejection:', reason);
+});
 
 startServer().catch((err) => {
   console.error('Failed to start Checkers Arena server:', err);

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
+  adminAuditLogs,
   gameMoves,
   games,
   notifications,
@@ -20,7 +21,11 @@ import {
 } from '../../engine/index.ts';
 import { getPlatformSettingsMap, getVariantAndRuleset } from './bootstrap.ts';
 import { calculateEloDelta } from './elo.ts';
-import { deductGameEntryCredits, refundGameEntryCredits } from './wallet.ts';
+import {
+  creditGameWinPayout,
+  deductGameEntryCredits,
+  refundGameEntryCredits,
+} from './wallet.ts';
 
 export class GameServiceError extends Error {
   code: string;
@@ -33,8 +38,34 @@ export class GameServiceError extends Error {
   }
 }
 
+export async function resolveAllowedStake(requestedStake?: number): Promise<number> {
+  const settings = await getPlatformSettingsMap();
+  const mm = settings.matchmaking || {};
+  const stakeOptions: number[] = Array.isArray(mm.stakeOptions)
+    ? mm.stakeOptions.map((n: any) => Number(n)).filter((n: number) => Number.isInteger(n) && n >= 0)
+    : [10, 25, 50, 100];
+
+  if (stakeOptions.length === 0) {
+    return 0;
+  }
+
+  if (requestedStake !== undefined) {
+    if (!stakeOptions.includes(requestedStake)) {
+      throw new GameServiceError(
+        'INVALID_STAKE',
+        `Selected stake (${requestedStake} Birr) is not available. Allowed stakes: ${stakeOptions.join(', ')} Birr.`,
+        400
+      );
+    }
+    return requestedStake;
+  }
+
+  const defaultFee = Number(mm.defaultEntryFeeCredits ?? stakeOptions[0]);
+  return stakeOptions.includes(defaultFee) ? defaultFee : stakeOptions[0];
+}
+
 export async function createMatchSession(params: {
-  variantCode: GameVariant;
+  variantCode?: GameVariant;
   playerOneId: number;
   playerTwoId: number | null;
   isVsPracticeBot: boolean;
@@ -42,36 +73,46 @@ export async function createMatchSession(params: {
   entryFeeCredits?: number;
   tournamentMatchId?: number;
 }) {
-  const { variantCode, playerOneId, playerTwoId, isVsPracticeBot, tournamentMatchId } = params;
+  // Single official mode: Dama (RUSSIAN ruleset)
+  const variantCode: GameVariant = 'RUSSIAN';
+  const { playerOneId, playerTwoId, isVsPracticeBot, tournamentMatchId } = params;
+
+  const settings = await getPlatformSettingsMap();
+  const controls = settings.platform_controls || {};
+  if (isVsPracticeBot && controls.practiceBotEnabled === false) {
+    throw new GameServiceError(
+      'PRACTICE_DISABLED',
+      'Practice vs Bot is currently disabled by administrator.',
+      400
+    );
+  }
+  if (!isVsPracticeBot && controls.maintenanceMode === true) {
+    throw new GameServiceError(
+      'MAINTENANCE_MODE',
+      'Live matches are temporarily paused by administrator.',
+      503
+    );
+  }
 
   const variantInfo = await getVariantAndRuleset(variantCode);
   if (!variantInfo || !variantInfo.variant.isEnabled) {
-    throw new GameServiceError('VARIANT_DISABLED', 'Selected game variant is currently disabled.', 400);
+    throw new GameServiceError('VARIANT_DISABLED', 'Dama game mode is currently disabled.', 400);
   }
   if (!variantInfo.ruleset) {
     throw new GameServiceError('RULESET_MISSING', 'Active ruleset not found.', 500);
   }
 
-  const settings = await getPlatformSettingsMap();
   const rulesetConfig = variantInfo.ruleset.configJson as RulesetConfig;
-  const ethiopianApproved =
-    variantCode === 'ETHIOPIAN' ? variantInfo.variant.implementationStatus === 'VERIFIED' : true;
-
-  if (variantCode === 'ETHIOPIAN' && !ethiopianApproved && !isVsPracticeBot) {
-    throw new GameServiceError(
-      'ETHIOPIAN_UNAPPROVED',
-      'Ethiopian Checkers rules are awaiting owner approval before live competitive matches.',
-      400
-    );
-  }
-
-  const engine = createRulesEngine(variantCode, rulesetConfig, ethiopianApproved);
+  const engine = createRulesEngine(variantCode, rulesetConfig, true);
   const initialBoard = engine.createInitialBoard();
   const timeControlSeconds = params.timeControlSeconds ?? rulesetConfig.defaultTimeControlSeconds ?? 300;
   const incrementSeconds = rulesetConfig.defaultIncrementSeconds ?? 3;
+
   const entryFee = isVsPracticeBot
     ? 0
-    : params.entryFeeCredits ?? settings.matchmaking?.defaultEntryFeeCredits ?? rulesetConfig.entryFeeCredits ?? 10;
+    : tournamentMatchId
+      ? 0
+      : await resolveAllowedStake(params.entryFeeCredits);
 
   const gameId = randomUUID();
 
@@ -82,7 +123,7 @@ export async function createMatchSession(params: {
       idempotencyKey: `game-entry:${gameId}:${playerOneId}`,
       referenceType: 'GAME',
       referenceId: gameId,
-      description: `Match entry (${variantCode} · ${variantInfo.ruleset.versionCode})`,
+      description: `Dama match stake (${entryFee} Birr)`,
     });
 
     if (playerTwoId) {
@@ -93,7 +134,7 @@ export async function createMatchSession(params: {
           idempotencyKey: `game-entry:${gameId}:${playerTwoId}`,
           referenceType: 'GAME',
           referenceId: gameId,
-          description: `Match entry (${variantCode} · ${variantInfo.ruleset.versionCode})`,
+          description: `Dama match stake (${entryFee} Birr)`,
         });
       } catch (err) {
         await refundGameEntryCredits({
@@ -199,7 +240,7 @@ export async function applyAuthoritativeMove(params: {
       throw new GameServiceError('NOT_YOUR_TURN', 'It is not your turn to move.', 409);
     }
 
-    // Check clock timeout
+    // Check clock timeout for PvP matches
     const now = new Date();
     const elapsedMs = game.lastMoveAt ? Math.max(0, now.getTime() - new Date(game.lastMoveAt).getTime()) : 0;
     let whiteTimeMs = game.whiteTimeLeftMs;
@@ -230,9 +271,9 @@ export async function applyAuthoritativeMove(params: {
     }
 
     const matchedMove = validation.matchedMove;
-    let nextBoard = engine.applyMove(board, matchedMove);
-    let nextMoveNumber = game.moveCount + 1;
-    let nextTurn: PlayerColor = playerColor === 'WHITE' ? 'BLACK' : 'WHITE';
+    const nextBoard = engine.applyMove(board, matchedMove);
+    const nextMoveNumber = game.moveCount + 1;
+    const nextTurn: PlayerColor = playerColor === 'WHITE' ? 'BLACK' : 'WHITE';
 
     await tx.insert(gameMoves).values({
       gameId,
@@ -283,60 +324,8 @@ export async function applyAuthoritativeMove(params: {
       );
     }
 
-    // If vs practice bot and now BLACK's turn, immediately compute bot reply
-    if (game.isVsPracticeBot && nextTurn === 'BLACK') {
-      const botMove = pickBestBotMove(engine, nextBoard, 'BLACK');
-      if (botMove) {
-        nextBoard = engine.applyMove(nextBoard, botMove);
-        nextMoveNumber += 1;
-        nextTurn = 'WHITE';
-
-        await tx.insert(gameMoves).values({
-          gameId,
-          moveNumber: nextMoveNumber,
-          playerUserId: null,
-          playerColor: 'BLACK',
-          fromRow: botMove.from.row,
-          fromCol: botMove.from.col,
-          toRow: botMove.to.row,
-          toCol: botMove.to.col,
-          capturedPositionsJson: botMove.captured,
-          promoted: botMove.promoted,
-          notation: botMove.notation,
-          boardAfterJson: nextBoard,
-        });
-
-        const botOutcome = engine.checkGameResult(nextBoard, nextTurn);
-        if (botOutcome.status === 'FINISHED') {
-          const resultType =
-            botOutcome.winner === 'WHITE'
-              ? 'PLAYER_ONE_WIN'
-              : botOutcome.winner === 'BLACK'
-                ? 'PLAYER_TWO_WIN'
-                : 'DRAW';
-          const winnerId = botOutcome.winner === 'WHITE' ? game.playerOneId : null;
-          await tx
-            .update(games)
-            .set({
-              boardStateJson: nextBoard,
-              moveCount: nextMoveNumber,
-              currentTurn: nextTurn,
-              lastMoveAt: now,
-            })
-            .where(eq(games.id, gameId));
-
-          return finalizeGameInTx(
-            tx,
-            { ...game, boardStateJson: nextBoard, moveCount: nextMoveNumber },
-            resultType,
-            winnerId,
-            whiteTimeMs,
-            blackTimeMs
-          );
-        }
-      }
-    }
-
+    // In Practice vs Bot mode, leave currentTurn = 'BLACK' so the UI renders the human move immediately,
+    // and let the delayed bot turn handler execute ~850ms later.
     const [updatedGame] = await tx
       .update(games)
       .set({
@@ -355,6 +344,110 @@ export async function applyAuthoritativeMove(params: {
   });
 
   return getGameWithDetails(result.id);
+}
+
+/**
+ * Idempotently executes the practice bot's reply when it is BLACK's turn.
+ * Safe to trigger both from a ~850ms server timer and a REST fallback endpoint.
+ */
+export async function executeBotTurn(gameId: string) {
+  const updated = await db.transaction(async (tx) => {
+    const [game] = await tx
+      .select()
+      .from(games)
+      .where(
+        and(
+          eq(games.id, gameId),
+          eq(games.status, 'ACTIVE'),
+          eq(games.isVsPracticeBot, true),
+          eq(games.currentTurn, 'BLACK')
+        )
+      )
+      .limit(1);
+
+    if (!game) return null;
+
+    const rulesConfig = game.rulesetSnapshotJson as RulesetConfig;
+    const engine = createRulesEngine(game.variantCode as GameVariant, rulesConfig, true);
+    const board = game.boardStateJson as BoardState;
+    const botMove = pickBestBotMove(engine, board, 'BLACK');
+
+    const now = new Date();
+    if (!botMove) {
+      return finalizeGameInTx(
+        tx,
+        game,
+        'PLAYER_ONE_WIN',
+        game.playerOneId,
+        game.whiteTimeLeftMs,
+        game.blackTimeLeftMs
+      );
+    }
+
+    const nextBoard = engine.applyMove(board, botMove);
+    const nextMoveNumber = game.moveCount + 1;
+    const nextTurn: PlayerColor = 'WHITE';
+
+    const [claimed] = await tx
+      .update(games)
+      .set({
+        boardStateJson: nextBoard,
+        moveCount: nextMoveNumber,
+        currentTurn: nextTurn,
+        lastMoveAt: now,
+      })
+      .where(
+        and(
+          eq(games.id, gameId),
+          eq(games.status, 'ACTIVE'),
+          eq(games.moveCount, game.moveCount),
+          eq(games.currentTurn, 'BLACK')
+        )
+      )
+      .returning();
+
+    if (!claimed) return null;
+
+    await tx.insert(gameMoves).values({
+      gameId,
+      moveNumber: nextMoveNumber,
+      playerUserId: null,
+      playerColor: 'BLACK',
+      fromRow: botMove.from.row,
+      fromCol: botMove.from.col,
+      toRow: botMove.to.row,
+      toCol: botMove.to.col,
+      capturedPositionsJson: botMove.captured,
+      promoted: botMove.promoted,
+      notation: botMove.notation,
+      boardAfterJson: nextBoard,
+    });
+
+    const botOutcome = engine.checkGameResult(nextBoard, nextTurn);
+    if (botOutcome.status === 'FINISHED') {
+      const resultType =
+        botOutcome.winner === 'WHITE'
+          ? 'PLAYER_ONE_WIN'
+          : botOutcome.winner === 'BLACK'
+            ? 'PLAYER_TWO_WIN'
+            : 'DRAW';
+      const winnerId = botOutcome.winner === 'WHITE' ? game.playerOneId : null;
+
+      return finalizeGameInTx(
+        tx,
+        { ...claimed, boardStateJson: nextBoard, moveCount: nextMoveNumber },
+        resultType,
+        winnerId,
+        game.whiteTimeLeftMs,
+        game.blackTimeLeftMs
+      );
+    }
+
+    return claimed;
+  });
+
+  if (!updated) return null;
+  return getGameWithDetails(updated.id);
 }
 
 export async function resignGame(gameId: string, userId: number) {
@@ -457,6 +550,42 @@ async function finalizeGameInTx(
     return existing;
   }
 
+  // Handle Birr payouts & draw refunds for staked PvP matches
+  if (!game.isVsPracticeBot && game.entryFeeCredits > 0 && game.playerTwoId && !game.tournamentMatchId) {
+    const settings = await getPlatformSettingsMap();
+    const payoutPercent = Math.min(
+      100,
+      Math.max(1, Number(settings.matchmaking?.winnerPayoutPercent ?? 100))
+    );
+
+    if (winnerUserId) {
+      const totalPot = game.entryFeeCredits * 2;
+      const prizeBirr = Math.floor((totalPot * payoutPercent) / 100);
+      if (prizeBirr > 0) {
+        await creditGameWinPayout({
+          userId: winnerUserId,
+          amount: prizeBirr,
+          idempotencyKey: `game-win:${game.id}:${winnerUserId}`,
+          referenceId: game.id,
+          description: `Dama win payout (${prizeBirr} Birr)`,
+          txHandle: tx,
+        });
+      }
+    } else {
+      // Draw: refund entry stake to both players so they can play again
+      for (const uid of [game.playerOneId, game.playerTwoId]) {
+        await refundGameEntryCredits({
+          userId: uid,
+          amount: game.entryFeeCredits,
+          idempotencyKey: `game-draw-refund:${game.id}:${uid}`,
+          referenceId: game.id,
+          description: `Draw refund (${game.entryFeeCredits} Birr)`,
+          txHandle: tx,
+        });
+      }
+    }
+  }
+
   // Update Elo & player stats only for human vs human matches
   if (!game.isVsPracticeBot && game.playerTwoId) {
     const [p1] = await tx
@@ -471,9 +600,8 @@ async function finalizeGameInTx(
       .limit(1);
 
     if (p1 && p2) {
-      const isRussian = game.variantCode === 'RUSSIAN';
-      const r1 = isRussian ? p1.russianRating : p1.ethiopianRating;
-      const r2 = isRussian ? p2.russianRating : p2.ethiopianRating;
+      const r1 = p1.russianRating;
+      const r2 = p2.russianRating;
 
       const score1: 1 | 0.5 | 0 =
         winnerUserId === p1.userId ? 1 : winnerUserId === p2.userId ? 0 : 0.5;
@@ -485,8 +613,7 @@ async function finalizeGameInTx(
       await tx
         .update(playerProfiles)
         .set({
-          russianRating: isRussian ? Math.max(100, r1 + d1) : p1.russianRating,
-          ethiopianRating: !isRussian ? Math.max(100, r1 + d1) : p1.ethiopianRating,
+          russianRating: Math.max(100, r1 + d1),
           totalGames: p1.totalGames + 1,
           wins: p1.wins + (score1 === 1 ? 1 : 0),
           losses: p1.losses + (score1 === 0 ? 1 : 0),
@@ -498,8 +625,7 @@ async function finalizeGameInTx(
       await tx
         .update(playerProfiles)
         .set({
-          russianRating: isRussian ? Math.max(100, r2 + d2) : p2.russianRating,
-          ethiopianRating: !isRussian ? Math.max(100, r2 + d2) : p2.ethiopianRating,
+          russianRating: Math.max(100, r2 + d2),
           totalGames: p2.totalGames + 1,
           wins: p2.wins + (score2 === 1 ? 1 : 0),
           losses: p2.losses + (score2 === 0 ? 1 : 0),
@@ -510,10 +636,15 @@ async function finalizeGameInTx(
 
       const msgFor = (score: number) =>
         score === 1
-          ? { en: 'You won your recent match!', am: 'የቅርብ ጊዜ ጨዋታዎን አሸንፈዋል!' }
+          ? { en: 'You won your recent Dama match!', am: 'የቅርብ ጊዜ የዳማ ጨዋታዎን አሸንፈዋል!' }
           : score === 0
             ? { en: 'Match completed.', am: 'ጨዋታው ተጠናቋል።' }
-            : { en: 'Match ended in a draw.', am: 'ጨዋታው በአቻ ተጠናቋል።' };
+            : game.entryFeeCredits > 0
+              ? {
+                  en: `Match ended in a draw. Your ${game.entryFeeCredits} Birr stake was refunded.`,
+                  am: `ጨዋታው በአቻ ተጠናቋል። ${game.entryFeeCredits} ብርዎ ተመልሶልዎታል።`,
+                }
+              : { en: 'Match ended in a draw.', am: 'ጨዋታው በአቻ ተጠናቋል።' };
 
       await tx.insert(notifications).values([
         {
@@ -600,6 +731,82 @@ async function finalizeGameInTx(
   }
 
   return finished;
+}
+
+export async function adminCancelAndRefundGame(
+  gameId: string,
+  adminUserId: number,
+  reason: string
+) {
+  const cleanReason = reason.trim() || 'Cancelled by administrator';
+  const cancelled = await db.transaction(async (tx) => {
+    const [game] = await tx.select().from(games).where(eq(games.id, gameId)).limit(1);
+    if (!game) throw new GameServiceError('NOT_FOUND', 'Game not found.', 404);
+    if (game.status !== 'ACTIVE') {
+      throw new GameServiceError('GAME_NOT_ACTIVE', 'Only active matches can be cancelled.', 409);
+    }
+
+    const [updated] = await tx
+      .update(games)
+      .set({
+        status: 'CANCELLED',
+        resultType: 'ADMIN_CANCELLED',
+        winnerUserId: null,
+        drawOfferedByUserId: null,
+        endedAt: new Date(),
+      })
+      .where(and(eq(games.id, gameId), eq(games.status, 'ACTIVE')))
+      .returning();
+
+    if (!updated) {
+      throw new GameServiceError('GAME_NOT_ACTIVE', 'Match is no longer active.', 409);
+    }
+
+    if (!game.isVsPracticeBot && game.entryFeeCredits > 0 && !game.tournamentMatchId) {
+      const uids = [game.playerOneId, ...(game.playerTwoId ? [game.playerTwoId] : [])];
+      for (const uid of uids) {
+        await refundGameEntryCredits({
+          userId: uid,
+          amount: game.entryFeeCredits,
+          idempotencyKey: `admin-cancel-refund:${gameId}:${uid}`,
+          referenceId: gameId,
+          description: `Admin cancelled match refund: ${cleanReason}`,
+          txHandle: tx,
+        });
+      }
+    }
+
+    const notifyTargets = [game.playerOneId, ...(game.playerTwoId ? [game.playerTwoId] : [])];
+    await tx.insert(notifications).values(
+      notifyTargets.map((uid) => ({
+        userId: uid,
+        type: 'GAME_CANCELLED',
+        titleEn: 'Match Cancelled by Admin',
+        titleAm: 'ጨዋታው በአስተዳዳሪ ተሰርዟል',
+        bodyEn:
+          game.entryFeeCredits > 0 && !game.isVsPracticeBot
+            ? `Match cancelled (${cleanReason}). Your ${game.entryFeeCredits} Birr stake was refunded.`
+            : `Match cancelled: ${cleanReason}`,
+        bodyAm:
+          game.entryFeeCredits > 0 && !game.isVsPracticeBot
+            ? `ጨዋታው ተሰርዟል (${cleanReason})። ${game.entryFeeCredits} ብርዎ ተመልሶልዎታል።`
+            : `ጨዋታው ተሰርዟል፦ ${cleanReason}`,
+        linkPath: `/game/${gameId}`,
+      }))
+    );
+
+    await tx.insert(adminAuditLogs).values({
+      actorUserId: adminUserId,
+      action: 'GAME_CANCELLED_BY_ADMIN',
+      targetType: 'game',
+      targetId: gameId,
+      detailsJson: { reason: cleanReason, entryFeeCredits: game.entryFeeCredits },
+    });
+
+    return updated;
+  });
+
+  return getGameWithDetails(cancelled.id);
 }
 
 export async function getRecentGamesForUser(userId: number) {

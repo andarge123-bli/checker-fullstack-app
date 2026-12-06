@@ -5,9 +5,6 @@ export const OnboardingView: React.FC = () => {
   const { me, t, language, setLanguage, authedFetch, refreshMe, setTutorialOpen } = useApp();
   const [username, setUsername] = useState(me?.profile?.username || '');
   const [displayName, setDisplayName] = useState(me?.profile?.displayName || '');
-  const [preferredVariant, setPreferredVariant] = useState<'RUSSIAN' | 'ETHIOPIAN'>(
-    me?.profile?.preferredVariant || 'RUSSIAN'
-  );
   const [bio, setBio] = useState(me?.profile?.bio || '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -22,7 +19,7 @@ export const OnboardingView: React.FC = () => {
         body: JSON.stringify({
           username,
           displayName,
-          preferredVariant,
+          preferredVariant: 'RUSSIAN',
           bio,
           onboardingCompleted: true,
         }),
@@ -109,20 +106,6 @@ export const OnboardingView: React.FC = () => {
 
           <div>
             <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-              {t.onboarding.preferredVariantLabel}
-            </label>
-            <select
-              value={preferredVariant}
-              onChange={(e) => setPreferredVariant(e.target.value as 'RUSSIAN' | 'ETHIOPIAN')}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131924] text-slate-900 dark:text-white text-sm"
-            >
-              <option value="RUSSIAN">{t.landing.russianTitle}</option>
-              <option value="ETHIOPIAN">{t.landing.ethiopianTitle}</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
               {t.onboarding.bioLabel}
             </label>
             <textarea
@@ -130,7 +113,7 @@ export const OnboardingView: React.FC = () => {
               maxLength={240}
               value={bio}
               onChange={(e) => setBio(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-slate-900 dark:text-white text-sm"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-slate-900 dark:text-white text-sm"
             />
           </div>
 

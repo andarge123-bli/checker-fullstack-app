@@ -1,13 +1,13 @@
 # Checkers Arena (ዳማ አሬና)
 
-A full-stack multiplayer checkers platform built with React, TypeScript, Tailwind CSS, Express, Socket.IO, Drizzle ORM, PostgreSQL (Cloud SQL), and Firebase Authentication, featuring **Amharic (`am`) as the default language** alongside English (`en`), an authoritative Russian Checkers (`RUSSIAN_V1`) engine, an owner-approval-gated Ethiopian Checkers (`ETHIOPIAN_V1`) specification, a transactional virtual-credit wallet system, tournaments, Elo leaderboards, and a role-based administrative console.
+A full-stack multiplayer checkers platform built with React, TypeScript, Tailwind CSS, Express, Socket.IO, Drizzle ORM, PostgreSQL (Cloud SQL), and Firebase Authentication, featuring **Amharic (`am`) as the default language** alongside English (`en`), the authoritative **Dama (`RUSSIAN_V1`)** engine, a 0-Birr starting wallet with admin-verified **CBE & Telebirr** deposits and withdrawals, configurable match stakes (`10 / 25 / 50 / 100 Birr` or custom), tournaments, Elo leaderboards, and an administrative console.
 
 ## Key Modules
-- `src/engine/` — Pure, framework-independent Checkers rules engine (`RUSSIAN_V1` verified, `ETHIOPIAN_V1` awaiting owner approval).
-- `src/db/` — Normalized PostgreSQL schema (23 tables) managed with Drizzle ORM.
-- `src/server/` — Authoritative REST API (`/api/v1/*`), Socket.IO real-time multiplayer & presence, transactional wallet service, matchmaking, tournaments, and RBAC admin endpoints.
-- `src/i18n/` — Complete Amharic (`am`) and English (`en`) translation dictionaries and locale-aware formatters.
-- `src/components/` — Responsive UI for Landing, Onboarding, Interactive 5-Step Tutorial, Player Dashboard, Multiplayer Lobby, Live Checkers Board, Wallet & Credit Requests, Tournaments, Leaderboards, Friends, Support, and Admin Console.
+- `src/engine/` — Pure, framework-independent Checkers rules engine (`RUSSIAN_V1` for official Dama matches).
+- `src/db/` — Normalized PostgreSQL schema (24 tables including `withdrawal_requests`) managed with Drizzle ORM.
+- `src/server/` — Authoritative REST API (`/api/v1/*`), Socket.IO real-time multiplayer & presence, transactional Birr wallet service (deposits, locked withdrawals, winner payouts, draw refunds), matchmaking, tournaments, and RBAC admin endpoints.
+- `src/i18n/` — Complete Amharic (`am`) and English (`en`) translation dictionaries and locale-aware Birr/number/date formatters.
+- `src/components/` — Responsive UI for Landing, Onboarding, Interactive 5-Step Tutorial, Player Dashboard, Dama Lobby, Live Board (with paced Practice Bot), Birr Wallet (CBE & Telebirr), Tournaments, Leaderboards, Friends, Support, and Admin Console.
 
 ## Local Execution
 1. Copy `.env.example` to `.env` and populate `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD`.

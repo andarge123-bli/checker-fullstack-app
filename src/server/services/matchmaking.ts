@@ -2,7 +2,8 @@ import { and, eq, gt } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { blocks, challenges, notifications, playerProfiles } from '../../db/schema.ts';
 import type { GameVariant } from '../../engine/index.ts';
-import { createMatchSession } from './game.ts';
+import { getPlatformSettingsMap } from './bootstrap.ts';
+import { createMatchSession, GameServiceError, resolveAllowedStake } from './game.ts';
 import { getWalletForUser, WalletError } from './wallet.ts';
 
 export interface QueueEntry {
@@ -31,18 +32,31 @@ export function leaveQueue(userId: number): boolean {
 
 export async function joinQueueAndTryMatch(params: {
   userId: number;
-  variantCode: GameVariant;
+  variantCode?: GameVariant;
   timeControlSeconds: number;
-  entryFeeCredits: number;
+  entryFeeCredits?: number;
 }) {
-  const { userId, variantCode, timeControlSeconds, entryFeeCredits } = params;
+  const settings = await getPlatformSettingsMap();
+  const controls = settings.platform_controls || {};
+  if (controls.maintenanceMode === true || controls.allowMatchmaking === false) {
+    throw new GameServiceError(
+      'MATCHMAKING_PAUSED',
+      'Quick matchmaking is currently paused by administrator.',
+      400
+    );
+  }
+  const maxRatingGap = Number(settings.matchmaking?.maxRatingGap ?? 400);
+
+  const variantCode: GameVariant = 'RUSSIAN';
+  const { userId, timeControlSeconds } = params;
+  const entryFeeCredits = await resolveAllowedStake(params.entryFeeCredits);
 
   // Check wallet balance upfront before entering queue
   const wallet = await getWalletForUser(userId);
   if (wallet.balance < entryFeeCredits) {
     throw new WalletError(
       'INSUFFICIENT_BALANCE',
-      'Insufficient virtual credits to enter matchmaking.',
+      `Insufficient Birr balance (${entryFeeCredits} Birr required) to enter matchmaking.`,
       400
     );
   }
@@ -56,19 +70,16 @@ export async function joinQueueAndTryMatch(params: {
     .where(eq(playerProfiles.userId, userId))
     .limit(1);
 
-  const rating =
-    variantCode === 'RUSSIAN'
-      ? profile?.russianRating ?? 1200
-      : profile?.ethiopianRating ?? 1200;
+  const rating = profile?.russianRating ?? 1200;
 
-  // Look for compatible opponent
+  // Look for compatible opponent with identical stake & time control
   const candidateIdx = matchmakingQueue.findIndex(
     (entry) =>
       entry.userId !== userId &&
       entry.variantCode === variantCode &&
       entry.timeControlSeconds === timeControlSeconds &&
       entry.entryFeeCredits === entryFeeCredits &&
-      Math.abs(entry.rating - rating) <= 500
+      Math.abs(entry.rating - rating) <= maxRatingGap
   );
 
   if (candidateIdx >= 0) {
@@ -98,8 +109,8 @@ export async function joinQueueAndTryMatch(params: {
           type: 'OPPONENT_FOUND',
           titleEn: 'Opponent Found',
           titleAm: 'ተጋጣሚ ተገኝቷል',
-          bodyEn: 'Your Quick Match game is ready!',
-          bodyAm: 'ፈጣን ግጥሚያዎ ተጀምሯል!',
+          bodyEn: 'Your Dama match is ready!',
+          bodyAm: 'የዳማ ግጥሚያዎ ተጀምሯል!',
           linkPath: `/game/${game.id}`,
         },
         {
@@ -107,8 +118,8 @@ export async function joinQueueAndTryMatch(params: {
           type: 'OPPONENT_FOUND',
           titleEn: 'Opponent Found',
           titleAm: 'ተጋጣሚ ተገኝቷል',
-          bodyEn: 'Your Quick Match game is ready!',
-          bodyAm: 'ፈጣን ግጥሚያዎ ተጀምሯል!',
+          bodyEn: 'Your Dama match is ready!',
+          bodyAm: 'የዳማ ግጥሚያዎ ተጀምሯል!',
           linkPath: `/game/${game.id}`,
         },
       ]);
@@ -132,20 +143,32 @@ export async function joinQueueAndTryMatch(params: {
 export async function createDirectChallenge(params: {
   challengerId: number;
   challengedId: number;
-  variantCode: GameVariant;
+  variantCode?: GameVariant;
   timeControlSeconds: number;
-  entryFeeCredits: number;
+  entryFeeCredits?: number;
 }) {
-  const { challengerId, challengedId, variantCode, timeControlSeconds, entryFeeCredits } = params;
+  const settings = await getPlatformSettingsMap();
+  const controls = settings.platform_controls || {};
+  if (controls.maintenanceMode === true || controls.allowChallenges === false) {
+    throw new GameServiceError(
+      'CHALLENGES_PAUSED',
+      'Direct challenges are currently paused by administrator.',
+      400
+    );
+  }
+
+  const variantCode: GameVariant = 'RUSSIAN';
+  const { challengerId, challengedId, timeControlSeconds } = params;
   if (challengerId === challengedId) {
     throw new Error('Cannot challenge yourself.');
   }
 
+  const entryFeeCredits = await resolveAllowedStake(params.entryFeeCredits);
   const wallet = await getWalletForUser(challengerId);
   if (wallet.balance < entryFeeCredits) {
     throw new WalletError(
       'INSUFFICIENT_BALANCE',
-      'Insufficient virtual credits to send this challenge.',
+      `Insufficient Birr balance (${entryFeeCredits} Birr required) to send this challenge.`,
       400
     );
   }
@@ -167,10 +190,10 @@ export async function createDirectChallenge(params: {
   await db.insert(notifications).values({
     userId: challengedId,
     type: 'GAME_INVITE',
-    titleEn: 'New Match Challenge',
-    titleAm: 'አዲስ የጨዋታ ግብዣ',
-    bodyEn: `You received a ${variantCode} checkers challenge.`,
-    bodyAm: `የ${variantCode === 'RUSSIAN' ? 'ሩሲያ' : 'ኢትዮጵያ'} ዳማ ግብዣ ደርሶዎታል።`,
+    titleEn: 'New Dama Challenge',
+    titleAm: 'አዲስ የዳማ ግብዣ',
+    bodyEn: `You received a ${entryFeeCredits} Birr Dama match challenge.`,
+    bodyAm: `የ${entryFeeCredits} ብር የዳማ ግብዣ ደርሶዎታል።`,
     linkPath: '/play',
   });
 
@@ -229,13 +252,13 @@ export async function respondToDirectChallenge(params: {
   if (wallet.balance < challenge.entryFeeCredits) {
     throw new WalletError(
       'INSUFFICIENT_BALANCE',
-      'Insufficient virtual credits to accept this challenge.',
+      `Insufficient Birr balance (${challenge.entryFeeCredits} Birr required) to accept this challenge.`,
       400
     );
   }
 
   const game = await createMatchSession({
-    variantCode: challenge.variantCode as GameVariant,
+    variantCode: 'RUSSIAN',
     playerOneId: challenge.challengerId,
     playerTwoId: challenge.challengedId,
     isVsPracticeBot: false,

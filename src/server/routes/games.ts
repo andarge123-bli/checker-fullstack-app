@@ -4,10 +4,10 @@ import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import { challenges, playerProfiles } from '../../db/schema.ts';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
-import { getPlatformSettingsMap } from '../services/bootstrap.ts';
 import {
   applyAuthoritativeMove,
   createMatchSession,
+  executeBotTurn,
   GameServiceError,
   getGameWithDetails,
   offerDraw,
@@ -29,12 +29,11 @@ export const gamesRouter = Router();
 
 gamesRouter.use(requireAuth);
 
-// Practice vs Bot (free, 0 credits)
+// Practice vs Bot (free, 0 Birr)
 gamesRouter.post('/games/practice', async (req: AuthRequest, res) => {
-  const variantCode = req.body?.variantCode === 'ETHIOPIAN' ? 'ETHIOPIAN' : 'RUSSIAN';
   try {
     const game = await createMatchSession({
-      variantCode,
+      variantCode: 'RUSSIAN',
       playerOneId: req.currentUser!.id,
       playerTwoId: null,
       isVsPracticeBot: true,
@@ -96,6 +95,22 @@ gamesRouter.post('/games/:id/move', async (req: AuthRequest, res) => {
     });
     if (updated) {
       getIO()?.to(`game:${gameId}`).emit('game:state', updated);
+      if (
+        updated.game.isVsPracticeBot &&
+        updated.game.status === 'ACTIVE' &&
+        updated.game.currentTurn === 'BLACK'
+      ) {
+        setTimeout(async () => {
+          try {
+            const botUpdated = await executeBotTurn(gameId);
+            if (botUpdated) {
+              getIO()?.to(`game:${gameId}`).emit('game:state', botUpdated);
+            }
+          } catch {
+            // Ignore transient timer failure
+          }
+        }, 850);
+      }
     }
     res.json(updated);
   } catch (error: any) {
@@ -104,6 +119,27 @@ gamesRouter.post('/games/:id/move', async (req: AuthRequest, res) => {
     }
     console.error('POST /games/:id/move error:', error);
     res.status(500).json({ error: 'Failed to apply move' });
+  }
+});
+
+// Idempotent bot reply endpoint (fallback / delayed trigger)
+gamesRouter.post('/games/:id/bot-move', async (req: AuthRequest, res) => {
+  try {
+    const gameId = String(req.params.id);
+    const existing = await getGameWithDetails(gameId);
+    if (!existing) return res.status(404).json({ error: 'Game not found' });
+    if (existing.game.playerOneId !== req.currentUser!.id) {
+      return res.status(403).json({ error: 'Not a participant in this practice game' });
+    }
+    const updated = await executeBotTurn(gameId);
+    if (updated) {
+      getIO()?.to(`game:${gameId}`).emit('game:state', updated);
+      return res.json(updated);
+    }
+    res.json(existing);
+  } catch (error) {
+    console.error('POST /games/:id/bot-move error:', error);
+    res.status(500).json({ error: 'Failed to execute bot turn' });
   }
 });
 
@@ -156,18 +192,19 @@ gamesRouter.get('/matchmaking/status', (req: AuthRequest, res) => {
 });
 
 gamesRouter.post('/matchmaking/join', async (req: AuthRequest, res) => {
-  const variantCode = req.body?.variantCode === 'ETHIOPIAN' ? 'ETHIOPIAN' : 'RUSSIAN';
-  const timeControlSeconds = Number(req.body?.timeControlSeconds || 300);
+  const schema = z.object({
+    timeControlSeconds: z.number().int().min(60).max(3600).default(300),
+    stakeAmount: z.number().int().min(0).max(1000000).optional(),
+  });
+  const parsed = schema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: 'Invalid matchmaking request' });
 
   try {
-    const settings = await getPlatformSettingsMap();
-    const entryFeeCredits = Number(settings.matchmaking?.defaultEntryFeeCredits ?? 10);
-
     const result = await joinQueueAndTryMatch({
       userId: req.currentUser!.id,
-      variantCode,
-      timeControlSeconds,
-      entryFeeCredits,
+      variantCode: 'RUSSIAN',
+      timeControlSeconds: parsed.data.timeControlSeconds,
+      entryFeeCredits: parsed.data.stakeAmount,
     });
 
     if (result.matched) {
@@ -234,28 +271,25 @@ gamesRouter.get('/challenges', async (req: AuthRequest, res) => {
 gamesRouter.post('/challenges', async (req: AuthRequest, res) => {
   const schema = z.object({
     challengedId: z.number().int().positive(),
-    variantCode: z.enum(['RUSSIAN', 'ETHIOPIAN']).default('RUSSIAN'),
     timeControlSeconds: z.number().int().min(60).max(3600).default(300),
+    stakeAmount: z.number().int().min(0).max(1000000).optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'Invalid challenge payload' });
 
   try {
-    const settings = await getPlatformSettingsMap();
-    const entryFeeCredits = Number(settings.matchmaking?.defaultEntryFeeCredits ?? 10);
-
     const challenge = await createDirectChallenge({
       challengerId: req.currentUser!.id,
       challengedId: parsed.data.challengedId,
-      variantCode: parsed.data.variantCode,
+      variantCode: 'RUSSIAN',
       timeControlSeconds: parsed.data.timeControlSeconds,
-      entryFeeCredits,
+      entryFeeCredits: parsed.data.stakeAmount,
     });
 
     emitToUser(parsed.data.challengedId, 'challenge:received', challenge);
     res.status(201).json(challenge);
   } catch (error: any) {
-    if (error instanceof WalletError) {
+    if (error instanceof WalletError || error instanceof GameServiceError) {
       return res.status(error.statusCode).json({ error: error.message, code: error.code });
     }
     res.status(400).json({ error: error.message || 'Failed to send challenge' });
@@ -292,17 +326,22 @@ gamesRouter.post('/challenges/:id/respond', async (req: AuthRequest, res) => {
 
 gamesRouter.post('/challenges/:id/cancel', async (req: AuthRequest, res) => {
   const challengeId = Number(req.params.id);
-  const [updated] = await db
-    .update(challenges)
-    .set({ status: 'CANCELLED', updatedAt: new Date() })
-    .where(
-      and(
-        eq(challenges.id, challengeId),
-        eq(challenges.challengerId, req.currentUser!.id),
-        eq(challenges.status, 'PENDING')
+  try {
+    const [updated] = await db
+      .update(challenges)
+      .set({ status: 'CANCELLED', updatedAt: new Date() })
+      .where(
+        and(
+          eq(challenges.id, challengeId),
+          eq(challenges.challengerId, req.currentUser!.id),
+          eq(challenges.status, 'PENDING')
+        )
       )
-    )
-    .returning();
-  if (!updated) return res.status(404).json({ error: 'Pending challenge not found' });
-  res.json(updated);
+      .returning();
+    if (!updated) return res.status(404).json({ error: 'Pending challenge not found' });
+    res.json(updated);
+  } catch (error) {
+    console.error('Cancel challenge error:', error);
+    res.status(500).json({ error: 'Failed to cancel challenge' });
+  }
 });

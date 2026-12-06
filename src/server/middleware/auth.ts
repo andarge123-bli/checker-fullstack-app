@@ -7,7 +7,6 @@ import {
   playerProfiles,
   playerWallets,
   users,
-  walletTransactions,
 } from '../../db/schema.ts';
 import { adminAuth } from '../../lib/firebase-admin.ts';
 
@@ -123,33 +122,14 @@ export async function syncFirebaseUser(decoded: DecodedIdToken): Promise<Authent
       })
       .onConflictDoNothing();
 
-    const walletRows = await tx
+    await tx
       .insert(playerWallets)
       .values({
         userId: user.id,
-        balance: 500,
+        balance: 0,
+        lockedBalance: 0,
       })
-      .onConflictDoNothing()
-      .returning();
-
-    if (walletRows.length > 0) {
-      await tx
-        .insert(walletTransactions)
-        .values({
-          walletId: walletRows[0].id,
-          userId: user.id,
-          type: 'SYSTEM_ADJUSTMENT',
-          amount: 500,
-          previousBalance: 0,
-          newBalance: 500,
-          status: 'COMPLETED',
-          idempotencyKey: `welcome-bonus:${user.id}`,
-          referenceType: 'WELCOME_BONUS',
-          referenceId: String(user.id),
-          description: 'Welcome virtual credit allocation',
-        })
-        .onConflictDoNothing();
-    }
+      .onConflictDoNothing();
 
     return user;
   });

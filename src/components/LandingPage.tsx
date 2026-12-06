@@ -1,4 +1,4 @@
-import { BookOpen, Coins, Globe, Moon, ShieldCheck, Sun, Trophy } from 'lucide-react';
+import { BookOpen, Bot, Coins, Globe, Moon, ShieldCheck, Sun, Trophy } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { formatLocalizedNumber } from '../i18n/index.ts';
@@ -21,7 +21,7 @@ export const LandingPage: React.FC = () => {
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiFetch<{ players: any[] }>('/api/v1/leaderboard?variant=RUSSIAN')
+    apiFetch<{ players: any[] }>('/api/v1/leaderboard')
       .then((res) => setTopPlayers((res.players || []).slice(0, 5)))
       .catch(() => {});
   }, []);
@@ -47,7 +47,7 @@ export const LandingPage: React.FC = () => {
         </a>
 
         <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
-          <a href="#variants" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0">
+          <a href="#features" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0">
             {t.landing.featuresHeading}
           </a>
           <a href="#leaderboard-preview" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0">
@@ -173,8 +173,8 @@ export const LandingPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Variants & Features */}
-        <section id="variants" className="space-y-6">
+        {/* Single Dama Mode & Birr Features */}
+        <section id="features" className="space-y-6">
           <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
             <h2 className="text-2xl font-display font-semibold text-slate-900 dark:text-white">
               {t.landing.featuresHeading}
@@ -185,28 +185,14 @@ export const LandingPage: React.FC = () => {
             <div className="p-6 rounded-xl bg-white dark:bg-[#131924] border border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex items-center justify-between gap-4">
                 <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
-                  {t.landing.russianTitle}
+                  {t.landing.damaTitle}
                 </h3>
                 <span className="text-xs font-mono text-emerald-600 dark:text-emerald-400">
-                  {t.landing.russianStatus}
+                  {t.landing.damaStatus}
                 </span>
               </div>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                {t.landing.russianDesc}
-              </p>
-            </div>
-
-            <div className="p-6 rounded-xl bg-white dark:bg-[#131924] border border-slate-200 dark:border-slate-800 space-y-3">
-              <div className="flex items-center justify-between gap-4">
-                <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
-                  {t.landing.ethiopianTitle}
-                </h3>
-                <span className="text-xs font-mono text-amber-600 dark:text-amber-400">
-                  {t.landing.ethiopianStatus}
-                </span>
-              </div>
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                {t.landing.ethiopianDesc}
+                {t.landing.damaDesc}
               </p>
             </div>
 
@@ -219,6 +205,18 @@ export const LandingPage: React.FC = () => {
               </div>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 {t.landing.walletDesc}
+              </p>
+            </div>
+
+            <div className="p-6 rounded-xl bg-white dark:bg-[#131924] border border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="flex items-center gap-2.5">
+                <Bot className="w-5 h-5 text-emerald-500" />
+                <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
+                  {t.landing.practiceTitle}
+                </h3>
+              </div>
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {t.landing.practiceDesc}
               </p>
             </div>
 

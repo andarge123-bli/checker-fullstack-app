@@ -1,4 +1,4 @@
-import { Bot, Coins, Play, Swords, Trophy, Users } from 'lucide-react';
+import { Bot, Coins, Lock, Play, Swords, Trophy, Users } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import {
@@ -25,7 +25,15 @@ export const DashboardView: React.FC = () => {
   const [startingPractice, setStartingPractice] = useState(false);
 
   const creditDisplay = bootstrap?.settings?.credit_display;
-  const entryFee = Number(bootstrap?.settings?.matchmaking?.defaultEntryFeeCredits ?? 10);
+  const stakeOptions: number[] = bootstrap?.settings?.matchmaking?.stakeOptions || [10, 25, 50, 100];
+  const defaultStake = stakeOptions.length > 0 ? stakeOptions[0] : 0;
+  const platformControls = bootstrap?.settings?.platform_controls || {};
+  const maintenanceMode = Boolean(platformControls.maintenanceMode);
+  const practiceBotEnabled = platformControls.practiceBotEnabled !== false;
+  const announcementText =
+    language === 'am'
+      ? bootstrap?.settings?.announcement?.am
+      : bootstrap?.settings?.announcement?.en;
 
   useEffect(() => {
     authedFetch<{ friends: any[] }>('/api/v1/friends')
@@ -41,7 +49,7 @@ export const DashboardView: React.FC = () => {
     try {
       const res = await authedFetch<{ game: { id: string } }>('/api/v1/games/practice', {
         method: 'POST',
-        body: JSON.stringify({ variantCode: 'RUSSIAN' }),
+        body: JSON.stringify({}),
       });
       openGame(res.game.id);
     } finally {
@@ -56,6 +64,7 @@ export const DashboardView: React.FC = () => {
 
   const profile = me?.profile;
   const wallet = me?.wallet;
+  const lockedBalance = wallet?.lockedBalance ?? 0;
   const winRate =
     profile && profile.totalGames > 0
       ? Math.round((profile.wins / profile.totalGames) * 100)
@@ -63,6 +72,21 @@ export const DashboardView: React.FC = () => {
 
   return (
     <div className="space-y-8">
+      {(announcementText || maintenanceMode) && (
+        <div className="space-y-2">
+          {maintenanceMode && (
+            <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs sm:text-sm font-medium text-amber-800 dark:text-amber-200">
+              {t.lobby.maintenanceNotice}
+            </div>
+          )}
+          {announcementText && (
+            <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 text-xs sm:text-sm text-slate-700 dark:text-slate-200">
+              {announcementText}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Welcome & Primary Actions */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-8 p-6 rounded-xl bg-white dark:bg-[#131924] border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-6">
@@ -95,7 +119,7 @@ export const DashboardView: React.FC = () => {
               <Play className="w-4 h-4" />
               {t.dashboard.quickMatchBtn}
               <span className="text-xs opacity-90 font-mono tabular-nums">
-                ({formatLocalizedCredits(entryFee, language, creditDisplay)})
+                ({formatLocalizedCredits(defaultStake, language, creditDisplay)})
               </span>
             </button>
 
@@ -110,9 +134,9 @@ export const DashboardView: React.FC = () => {
 
             <button
               type="button"
-              disabled={startingPractice}
+              disabled={startingPractice || maintenanceMode || !practiceBotEnabled}
               onClick={handleStartPractice}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-500/40 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 text-sm font-medium transition-colors whitespace-nowrap disabled:opacity-60"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-500/40 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 text-sm font-medium transition-colors whitespace-nowrap disabled:opacity-50"
             >
               <Bot className="w-4 h-4" />
               {t.dashboard.practiceBotBtn}
@@ -132,32 +156,33 @@ export const DashboardView: React.FC = () => {
             <p className="text-3xl font-mono font-bold tabular-nums text-slate-900 dark:text-white">
               {formatLocalizedCredits(wallet?.balance ?? 0, language, creditDisplay)}
             </p>
+            {lockedBalance > 0 && (
+              <p className="inline-flex items-center gap-1.5 text-xs font-mono text-amber-600 dark:text-amber-400">
+                <Lock className="w-3.5 h-3.5" />
+                {t.dashboard.lockedBalanceLabel}:{' '}
+                {formatLocalizedCredits(lockedBalance, language, creditDisplay)}
+              </p>
+            )}
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              {t.dashboard.nonCashNotice}
+              {t.dashboard.startsAtZeroNotice}
             </p>
           </div>
           <button
             type="button"
             onClick={() => setRoute('wallet')}
-            className="w-full py-2.5 px-4 rounded-lg border border-amber-500/40 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10 text-sm font-medium transition-colors"
+            className="w-full py-2.5 px-4 rounded-lg border border-amber-500/40 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10 text-sm font-medium transition-colors whitespace-nowrap"
           >
             {t.dashboard.requestCreditsBtn}
           </button>
         </div>
       </section>
 
-      {/* 4-column KPI strip */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* 3-column KPI strip (Dama Elo, Total Games, Win Rate) */}
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-4 rounded-xl bg-white dark:bg-[#131924] border border-slate-200 dark:border-slate-800">
-          <p className="text-xs text-slate-500 dark:text-slate-400">{t.dashboard.eloRussian}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{t.dashboard.eloDama}</p>
           <p className="mt-1 text-2xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
             {formatLocalizedNumber(profile?.russianRating ?? 1200, language)}
-          </p>
-        </div>
-        <div className="p-4 rounded-xl bg-white dark:bg-[#131924] border border-slate-200 dark:border-slate-800">
-          <p className="text-xs text-slate-500 dark:text-slate-400">{t.dashboard.eloEthiopian}</p>
-          <p className="mt-1 text-2xl font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400">
-            {formatLocalizedNumber(profile?.ethiopianRating ?? 1200, language)}
           </p>
         </div>
         <div className="p-4 rounded-xl bg-white dark:bg-[#131924] border border-slate-200 dark:border-slate-800">
@@ -189,10 +214,14 @@ export const DashboardView: React.FC = () => {
                 <div key={g.id} className="py-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
-                      {g.variantCode} · {g.isVsPracticeBot ? 'Bot' : 'PvP'}
+                      {t.game.damaTitle} · {g.isVsPracticeBot ? 'Bot' : 'PvP'}
+                      {g.entryFeeCredits > 0
+                        ? ` · ${formatLocalizedCredits(g.entryFeeCredits, language, creditDisplay)}`
+                        : ''}
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-                      {g.status} {g.resultType ? `· ${g.resultType}` : ''} · {formatLocalizedDateTime(g.createdAt, language)}
+                      {g.status} {g.resultType ? `· ${g.resultType}` : ''} ·{' '}
+                      {formatLocalizedDateTime(g.createdAt, language)}
                     </p>
                   </div>
                   <button

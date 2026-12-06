@@ -33,7 +33,7 @@ export interface MePayload {
   };
   profile: any;
   preferences: { language: LanguageCode; theme: 'dark' | 'light' };
-  wallet: { id: number; userId: number; balance: number };
+  wallet: { id: number; userId: number; balance: number; lockedBalance?: number };
   recentGames: any[];
 }
 
@@ -198,7 +198,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       transports: ['websocket', 'polling'],
     });
 
-    s.on('connect', () => setSocketConnected(true));
+    s.on('connect', () => {
+      setSocketConnected(true);
+      refreshBootstrap();
+    });
     s.on('disconnect', () => setSocketConnected(false));
 
     s.on('notification:new', () => {

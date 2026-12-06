@@ -22,10 +22,36 @@ export async function apiFetch<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(path, {
-    ...options,
-    headers,
-  });
+  const method = (options.method || 'GET').toUpperCase();
+  const maxAttempts = method === 'GET' || method === 'HEAD' ? 3 : 1;
+
+  let res: Response | null = null;
+  let lastNetworkError: unknown = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      res = await fetch(path, {
+        ...options,
+        headers,
+      });
+      lastNetworkError = null;
+      break;
+    } catch (err: any) {
+      lastNetworkError = err;
+      if (err?.name === 'AbortError' || attempt === maxAttempts) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, attempt * 400));
+    }
+  }
+
+  if (!res) {
+    const message =
+      lastNetworkError instanceof Error && lastNetworkError.message && lastNetworkError.message !== 'Failed to fetch'
+        ? lastNetworkError.message
+        : 'Unable to reach server. Please try again.';
+    throw new ApiError(message, 0, 'NETWORK_ERROR');
+  }
 
   if (!res.ok) {
     let payload: any = {};

@@ -105,7 +105,7 @@ const profileUpdateSchema = z.object({
   username: z.string().min(3).max(24).regex(/^[a-zA-Z0-9_]+$/).optional(),
   displayName: z.string().min(2).max(40).optional(),
   bio: z.string().max(240).optional(),
-  preferredVariant: z.enum(['RUSSIAN', 'ETHIOPIAN']).optional(),
+  preferredVariant: z.literal('RUSSIAN').optional(),
   onboardingCompleted: z.boolean().optional(),
 });
 
@@ -327,12 +327,17 @@ playerRouter.post('/friends/requests/:id/respond', async (req: AuthRequest, res)
 });
 
 playerRouter.delete('/friends/:targetUserId', async (req: AuthRequest, res) => {
-  const userId = req.currentUser!.id;
-  const targetId = Number(req.params.targetUserId);
-  const a = Math.min(userId, targetId);
-  const b = Math.max(userId, targetId);
-  await db.delete(friendships).where(and(eq(friendships.userAId, a), eq(friendships.userBId, b)));
-  res.json({ success: true });
+  try {
+    const userId = req.currentUser!.id;
+    const targetId = Number(req.params.targetUserId);
+    const a = Math.min(userId, targetId);
+    const b = Math.max(userId, targetId);
+    await db.delete(friendships).where(and(eq(friendships.userAId, a), eq(friendships.userBId, b)));
+    res.json({ success: true });
+  } catch (error) {
+    console.error('DELETE /friends error:', error);
+    res.status(500).json({ error: 'Failed to remove friend' });
+  }
 });
 
 playerRouter.post('/blocks', async (req: AuthRequest, res) => {
@@ -341,36 +346,56 @@ playerRouter.post('/blocks', async (req: AuthRequest, res) => {
   if (!Number.isInteger(blockedId) || blockerId === blockedId) {
     return res.status(400).json({ error: 'Invalid user' });
   }
-  await db.insert(blocks).values({ blockerId, blockedId }).onConflictDoNothing();
-  res.json({ success: true });
+  try {
+    await db.insert(blocks).values({ blockerId, blockedId }).onConflictDoNothing();
+    res.json({ success: true });
+  } catch (error) {
+    console.error('POST /blocks error:', error);
+    res.status(500).json({ error: 'Failed to block user' });
+  }
 });
 
 playerRouter.delete('/blocks/:blockedId', async (req: AuthRequest, res) => {
-  const blockerId = req.currentUser!.id;
-  const blockedId = Number(req.params.blockedId);
-  await db
-    .delete(blocks)
-    .where(and(eq(blocks.blockerId, blockerId), eq(blocks.blockedId, blockedId)));
-  res.json({ success: true });
+  try {
+    const blockerId = req.currentUser!.id;
+    const blockedId = Number(req.params.blockedId);
+    await db
+      .delete(blocks)
+      .where(and(eq(blocks.blockerId, blockerId), eq(blocks.blockedId, blockedId)));
+    res.json({ success: true });
+  } catch (error) {
+    console.error('DELETE /blocks error:', error);
+    res.status(500).json({ error: 'Failed to unblock user' });
+  }
 });
 
 // Notifications
 playerRouter.get('/notifications', async (req: AuthRequest, res) => {
-  const rows = await db
-    .select()
-    .from(notifications)
-    .where(eq(notifications.userId, req.currentUser!.id))
-    .orderBy(desc(notifications.createdAt))
-    .limit(30);
-  res.json({ notifications: rows });
+  try {
+    const rows = await db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, req.currentUser!.id))
+      .orderBy(desc(notifications.createdAt))
+      .limit(30);
+    res.json({ notifications: rows });
+  } catch (error) {
+    console.error('GET /notifications error:', error);
+    res.status(500).json({ error: 'Failed to load notifications' });
+  }
 });
 
 playerRouter.post('/notifications/read-all', async (req: AuthRequest, res) => {
-  await db
-    .update(notifications)
-    .set({ isRead: true })
-    .where(eq(notifications.userId, req.currentUser!.id));
-  res.json({ success: true });
+  try {
+    await db
+      .update(notifications)
+      .set({ isRead: true })
+      .where(eq(notifications.userId, req.currentUser!.id));
+    res.json({ success: true });
+  } catch (error) {
+    console.error('POST /notifications/read-all error:', error);
+    res.status(500).json({ error: 'Failed to mark notifications read' });
+  }
 });
 
 // Reports & Support
@@ -383,26 +408,36 @@ playerRouter.post('/reports', async (req: AuthRequest, res) => {
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'Invalid report payload' });
 
-  const [created] = await db
-    .insert(playerReports)
-    .values({
-      reporterId: req.currentUser!.id,
-      reportedUserId: parsed.data.reportedUserId,
-      gameId: parsed.data.gameId ?? null,
-      reason: parsed.data.reason.trim(),
-      status: 'OPEN',
-    })
-    .returning();
-  res.status(201).json(created);
+  try {
+    const [created] = await db
+      .insert(playerReports)
+      .values({
+        reporterId: req.currentUser!.id,
+        reportedUserId: parsed.data.reportedUserId,
+        gameId: parsed.data.gameId ?? null,
+        reason: parsed.data.reason.trim(),
+        status: 'OPEN',
+      })
+      .returning();
+    res.status(201).json(created);
+  } catch (error) {
+    console.error('POST /reports error:', error);
+    res.status(500).json({ error: 'Failed to submit report' });
+  }
 });
 
 playerRouter.get('/support', async (req: AuthRequest, res) => {
-  const rows = await db
-    .select()
-    .from(supportTickets)
-    .where(eq(supportTickets.userId, req.currentUser!.id))
-    .orderBy(desc(supportTickets.createdAt));
-  res.json({ tickets: rows });
+  try {
+    const rows = await db
+      .select()
+      .from(supportTickets)
+      .where(eq(supportTickets.userId, req.currentUser!.id))
+      .orderBy(desc(supportTickets.createdAt));
+    res.json({ tickets: rows });
+  } catch (error) {
+    console.error('GET /support error:', error);
+    res.status(500).json({ error: 'Failed to load support tickets' });
+  }
 });
 
 playerRouter.post('/support', async (req: AuthRequest, res) => {
@@ -413,14 +448,19 @@ playerRouter.post('/support', async (req: AuthRequest, res) => {
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'Invalid ticket details' });
 
-  const [created] = await db
-    .insert(supportTickets)
-    .values({
-      userId: req.currentUser!.id,
-      subject: parsed.data.subject.trim(),
-      message: parsed.data.message.trim(),
-      status: 'OPEN',
-    })
-    .returning();
-  res.status(201).json(created);
+  try {
+    const [created] = await db
+      .insert(supportTickets)
+      .values({
+        userId: req.currentUser!.id,
+        subject: parsed.data.subject.trim(),
+        message: parsed.data.message.trim(),
+        status: 'OPEN',
+      })
+      .returning();
+    res.status(201).json(created);
+  } catch (error) {
+    console.error('POST /support error:', error);
+    res.status(500).json({ error: 'Failed to submit support ticket' });
+  }
 });

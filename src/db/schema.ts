@@ -74,7 +74,8 @@ export const playerWallets = pgTable('player_wallets', {
     .references(() => users.id, { onDelete: 'cascade' })
     .notNull()
     .unique(),
-  balance: integer('balance').notNull().default(500),
+  balance: integer('balance').notNull().default(0),
+  lockedBalance: integer('locked_balance').notNull().default(0),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
@@ -114,6 +115,9 @@ export const virtualCreditRequests = pgTable(
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
     requestedAmount: integer('requested_amount').notNull(),
+    paymentMethod: text('payment_method').notNull().default('TELEBIRR'),
+    transactionId: text('transaction_id'),
+    screenshotDataUrl: text('screenshot_data_url'),
     note: text('note').notNull().default(''),
     status: text('status').notNull().default('PENDING'),
     reviewedByUserId: integer('reviewed_by_user_id').references(() => users.id),
@@ -124,6 +128,31 @@ export const virtualCreditRequests = pgTable(
   (table) => [
     index('credit_req_user_idx').on(table.userId),
     index('credit_req_status_idx').on(table.status),
+    index('credit_req_txid_idx').on(table.transactionId),
+  ]
+);
+
+export const withdrawalRequests = pgTable(
+  'withdrawal_requests',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    amount: integer('amount').notNull(),
+    paymentMethod: text('payment_method').notNull(),
+    accountNumber: text('account_number').notNull(),
+    accountHolderName: text('account_holder_name').notNull(),
+    status: text('status').notNull().default('PENDING'),
+    reviewedByUserId: integer('reviewed_by_user_id').references(() => users.id),
+    reviewReason: text('review_reason'),
+    payoutReference: text('payout_reference'),
+    reviewedAt: timestamp('reviewed_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('withdraw_req_user_idx').on(table.userId),
+    index('withdraw_req_status_idx').on(table.status),
   ]
 );
 

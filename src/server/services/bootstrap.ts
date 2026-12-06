@@ -6,7 +6,7 @@ import {
   rulesetVersions,
   tournaments,
 } from '../../db/schema.ts';
-import { ETHIOPIAN_V1_DRAFT_CONFIG, RUSSIAN_V1_CONFIG } from '../../engine/index.ts';
+import { RUSSIAN_V1_CONFIG } from '../../engine/index.ts';
 
 let bootstrapped = false;
 let bootstrapPromise: Promise<void> | null = null;
@@ -17,91 +17,147 @@ export async function ensurePlatformBootstrapped(): Promise<void> {
 
   bootstrapPromise = (async () => {
     try {
+      // Single official game mode: Dama (Russian Checkers rules)
       await db
         .insert(gameVariants)
-        .values([
-          {
-            code: 'RUSSIAN',
-            nameEn: 'Russian Checkers',
-            nameAm: 'የሩሲያ ዳማ',
+        .values({
+          code: 'RUSSIAN',
+          nameEn: 'Dama (Checkers)',
+          nameAm: 'ዳማ',
+          descriptionEn:
+            'Official 8×8 Dama rules: mandatory captures, backward captures, flying kings, and mid-capture promotion.',
+          descriptionAm:
+            'ይፋዊ 8×8 የዳማ ህግ፦ የግዴታ መብላት፣ ወደ ኋላ መብላት፣ ተንቀሳቃሽ ንጉሥ እና በመብላት መሃል ንግሥና።',
+          isEnabled: true,
+          implementationStatus: 'VERIFIED',
+          activeRulesetVersion: 'RUSSIAN_V1',
+        })
+        .onConflictDoUpdate({
+          target: gameVariants.code,
+          set: {
+            nameEn: 'Dama (Checkers)',
+            nameAm: 'ዳማ',
             descriptionEn:
-              'Official 8×8 Shashki rules: mandatory captures, backward man captures, flying kings, and mid-capture promotion.',
+              'Official 8×8 Dama rules: mandatory captures, backward captures, flying kings, and mid-capture promotion.',
             descriptionAm:
-              'ይፋዊ 8×8 የሩሲያ ዳማ ህግ፦ የግዴታ መብላት፣ ወደ ኋላ መብላት፣ ተንቀሳቃሽ ንጉሥ እና በመብላት መሃል ንግሥና።',
+              'ይፋዊ 8×8 የዳማ ህግ፦ የግዴታ መብላት፣ ወደ ኋላ መብላት፣ ተንቀሳቃሽ ንጉሥ እና በመብላት መሃል ንግሥና።',
             isEnabled: true,
             implementationStatus: 'VERIFIED',
-            activeRulesetVersion: 'RUSSIAN_V1',
           },
-          {
-            code: 'ETHIOPIAN',
-            nameEn: 'Ethiopian Checkers',
-            nameAm: 'የኢትዮጵያ ዳማ',
-            descriptionEn:
-              'Ethiopian Dama specification interface. Currently awaiting project owner approval of exact regional rules before ranked activation.',
-            descriptionAm:
-              'የኢትዮጵያ ዳማ የህግ መዋቅር። ለደረጃ ውድድር ከመከፈቱ በፊት የባለቤቱን የህግ ማጽደቅ ይጠብቃል።',
-            isEnabled: true,
-            implementationStatus: 'AWAITING_RULES_APPROVAL',
-            activeRulesetVersion: 'ETHIOPIAN_V1',
-          },
-        ])
-        .onConflictDoNothing();
+        });
+
+      // Disable any legacy ETHIOPIAN variant row if present in DB
+      await db
+        .update(gameVariants)
+        .set({ isEnabled: false, updatedAt: new Date() })
+        .where(eq(gameVariants.code, 'ETHIOPIAN'));
 
       await db
         .insert(rulesetVersions)
-        .values([
-          {
-            variantCode: 'RUSSIAN',
-            versionCode: 'RUSSIAN_V1',
-            status: 'PUBLISHED',
-            approvalStatus: 'APPROVED',
-            configJson: RUSSIAN_V1_CONFIG,
-            changeNotes: 'Initial verified Russian Checkers V1 official ruleset.',
-            publishedAt: new Date(),
-          },
-          {
-            variantCode: 'ETHIOPIAN',
-            versionCode: 'ETHIOPIAN_V1',
-            status: 'DRAFT',
-            approvalStatus: 'PENDING_OWNER_APPROVAL',
-            configJson: ETHIOPIAN_V1_DRAFT_CONFIG,
-            changeNotes: 'Draft Ethiopian Checkers V1 specification awaiting project owner rule approval.',
-          },
-        ])
+        .values({
+          variantCode: 'RUSSIAN',
+          versionCode: 'RUSSIAN_V1',
+          status: 'PUBLISHED',
+          approvalStatus: 'APPROVED',
+          configJson: RUSSIAN_V1_CONFIG,
+          changeNotes: 'Official Dama (Russian Checkers V1) ruleset.',
+          publishedAt: new Date(),
+        })
         .onConflictDoNothing();
 
       const defaultSettings: Array<{ key: string; valueJson: unknown }> = [
         {
           key: 'credit_display',
-          valueJson: { nameEn: 'Arena Credits', nameAm: 'አሬና ክሬዲት', symbol: 'CR' },
+          valueJson: { nameEn: 'Birr', nameAm: 'ብር', symbol: 'ETB' },
         },
         {
           key: 'matchmaking',
           valueJson: {
             defaultEntryFeeCredits: 10,
+            stakeOptions: [10, 25, 50, 100],
+            winnerPayoutPercent: 100,
             allowedTimeControls: [180, 300, 600, 900],
             maxRatingGap: 400,
           },
         },
         {
+          key: 'payment_settings',
+          valueJson: {
+            cbeEnabled: true,
+            cbeAccountNumber: '1000123456789',
+            cbeAccountName: 'Checkers Arena ET',
+            telebirrEnabled: true,
+            telebirrPhone: '0911000000',
+            telebirrName: 'Checkers Arena ET',
+            telegramSupportUrl: 'https://t.me/checkers_arena_support',
+            minDepositBirr: 10,
+            minWithdrawalBirr: 10,
+          },
+        },
+        {
           key: 'announcement',
           valueJson: {
-            en: 'Welcome to Checkers Arena! Practice vs Bot is free, and competitive matches use Arena Credits.',
-            am: 'እንኳን ወደ ዳማ አሬና በደህና መጡ! ከቦት ጋር ልምምድ ነፃ ነው፤ የውድድር ጨዋታዎች አሬና ክሬዲት ይጠቀማሉ።',
+            en: 'Welcome to Checkers Arena! Practice vs Bot is free, and competitive Dama matches support 10–100 Birr stakes via CBE & Telebirr.',
+            am: 'እንኳን ወደ ዳማ አሬና በደህና መጡ! ከቦት ጋር ልምምድ ነፃ ነው፤ በCBE እና በቴሌብር ብር አስገብተው መጫወት ይችላሉ።',
+          },
+        },
+        {
+          key: 'platform_controls',
+          valueJson: {
+            maintenanceMode: false,
+            practiceBotEnabled: true,
+            allowMatchmaking: true,
+            allowChallenges: true,
+            allowDeposits: true,
+            allowWithdrawals: true,
           },
         },
       ];
 
       for (const setting of defaultSettings) {
-        await db.insert(platformSettings).values(setting).onConflictDoNothing();
+        if (setting.key === 'credit_display') {
+          await db
+            .insert(platformSettings)
+            .values(setting)
+            .onConflictDoUpdate({
+              target: platformSettings.key,
+              set: { valueJson: setting.valueJson },
+            });
+        } else {
+          await db.insert(platformSettings).values(setting).onConflictDoNothing();
+        }
+      }
+
+      // Ensure existing matchmaking setting has stakeOptions & winnerPayoutPercent if migrated from v1
+      const [mmRow] = await db
+        .select()
+        .from(platformSettings)
+        .where(eq(platformSettings.key, 'matchmaking'))
+        .limit(1);
+      if (mmRow) {
+        const val = (mmRow.valueJson as any) || {};
+        if (!Array.isArray(val.stakeOptions) || val.winnerPayoutPercent === undefined) {
+          await db
+            .update(platformSettings)
+            .set({
+              valueJson: {
+                defaultEntryFeeCredits: val.defaultEntryFeeCredits ?? 10,
+                stakeOptions: val.stakeOptions ?? [10, 25, 50, 100],
+                winnerPayoutPercent: val.winnerPayoutPercent ?? 100,
+                allowedTimeControls: val.allowedTimeControls ?? [180, 300, 600, 900],
+                maxRatingGap: val.maxRatingGap ?? 400,
+              },
+            })
+            .where(eq(platformSettings.key, 'matchmaking'));
+        }
       }
 
       const existingTournaments = await db.select({ total: count() }).from(tournaments);
       if ((existingTournaments[0]?.total ?? 0) === 0) {
         const now = Date.now();
         await db.insert(tournaments).values({
-          name: 'Addis Weekend Russian Open',
-          description: 'Weekly 8-player Single Elimination Russian Checkers open tournament.',
+          name: 'Addis Weekend Dama Open',
+          description: 'Weekly 8-player Single Elimination Dama tournament.',
           variantCode: 'RUSSIAN',
           rulesetVersion: 'RUSSIAN_V1',
           format: 'SINGLE_ELIMINATION',

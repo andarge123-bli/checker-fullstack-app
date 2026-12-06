@@ -7,6 +7,7 @@ import { games, playerProfiles } from '../db/schema.ts';
 import { verifyBearerToken, type AuthenticatedUserRecord } from './middleware/auth.ts';
 import {
   applyAuthoritativeMove,
+  executeBotTurn,
   getGameWithDetails,
   offerDraw,
   resignGame,
@@ -129,6 +130,22 @@ export function attachSocketServer(httpServer: HttpServer): SocketIOServer {
         });
         if (updated) {
           io.to(`game:${parsed.data.gameId}`).emit('game:state', updated);
+          if (
+            updated.game.isVsPracticeBot &&
+            updated.game.status === 'ACTIVE' &&
+            updated.game.currentTurn === 'BLACK'
+          ) {
+            setTimeout(async () => {
+              try {
+                const botUpdated = await executeBotTurn(parsed.data.gameId);
+                if (botUpdated) {
+                  io.to(`game:${parsed.data.gameId}`).emit('game:state', botUpdated);
+                }
+              } catch {
+                // Ignore transient bot timer failure
+              }
+            }, 850);
+          }
         }
       } catch (err: any) {
         socket.emit('game:error', { message: err?.message || 'Move rejected' });

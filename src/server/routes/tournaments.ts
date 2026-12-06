@@ -89,7 +89,7 @@ tournamentsRouter.get('/tournaments/:id', optionalAuth, async (req: AuthRequest,
 const createTournamentSchema = z.object({
   name: z.string().min(3).max(100),
   description: z.string().max(500).optional().default(''),
-  variantCode: z.enum(['RUSSIAN', 'ETHIOPIAN']).default('RUSSIAN'),
+  variantCode: z.literal('RUSSIAN').default('RUSSIAN'),
   format: z.enum(['SINGLE_ELIMINATION', 'ROUND_ROBIN', 'SWISS']).default('SINGLE_ELIMINATION'),
   maxPlayers: z.number().int().min(2).max(64).default(8),
   entryFeeCredits: z.number().int().min(0).max(10000).default(25),
@@ -106,17 +106,9 @@ tournamentsRouter.post(
     if (!parsed.success) return res.status(400).json({ error: 'Invalid tournament data' });
 
     try {
-      const variantInfo = await getVariantAndRuleset(parsed.data.variantCode);
+      const variantInfo = await getVariantAndRuleset('RUSSIAN');
       if (!variantInfo?.variant.isEnabled) {
-        return res.status(400).json({ error: 'Selected variant is disabled' });
-      }
-      if (
-        parsed.data.variantCode === 'ETHIOPIAN' &&
-        variantInfo.variant.implementationStatus !== 'VERIFIED'
-      ) {
-        return res.status(400).json({
-          error: 'Ethiopian Checkers rules must be approved by an administrator before creating tournaments.',
-        });
+        return res.status(400).json({ error: 'Dama game mode is currently disabled' });
       }
 
       const [created] = await db
@@ -124,7 +116,7 @@ tournamentsRouter.post(
         .values({
           name: parsed.data.name.trim(),
           description: parsed.data.description.trim(),
-          variantCode: parsed.data.variantCode,
+          variantCode: 'RUSSIAN',
           rulesetVersion: variantInfo.variant.activeRulesetVersion,
           format: parsed.data.format,
           maxPlayers: parsed.data.maxPlayers,

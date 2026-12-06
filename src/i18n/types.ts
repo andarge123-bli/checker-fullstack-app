@@ -24,16 +24,15 @@ export interface TranslationDictionary {
     primaryCta: string;
     secondaryCta: string;
     featuresHeading: string;
-    russianTitle: string;
-    russianDesc: string;
-    russianStatus: string;
-    ethiopianTitle: string;
-    ethiopianDesc: string;
-    ethiopianStatus: string;
+    damaTitle: string;
+    damaDesc: string;
+    damaStatus: string;
     walletTitle: string;
     walletDesc: string;
     tournamentsTitle: string;
     tournamentsDesc: string;
+    practiceTitle: string;
+    practiceDesc: string;
     tutorialHeading: string;
     footerNote: string;
   };
@@ -50,7 +49,6 @@ export interface TranslationDictionary {
     chooseLanguage: string;
     usernameLabel: string;
     displayNameLabel: string;
-    preferredVariantLabel: string;
     bioLabel: string;
     completeBtn: string;
     saving: string;
@@ -76,15 +74,15 @@ export interface TranslationDictionary {
   dashboard: {
     welcome: string;
     walletBalanceLabel: string;
-    nonCashNotice: string;
+    lockedBalanceLabel: string;
+    startsAtZeroNotice: string;
     requestCreditsBtn: string;
     quickMatchBtn: string;
     challengePlayerBtn: string;
     practiceBotBtn: string;
     entryFeeLabel: string;
     freeLabel: string;
-    eloRussian: string;
-    eloEthiopian: string;
+    eloDama: string;
     totalGames: string;
     winRate: string;
     recentGames: string;
@@ -98,7 +96,11 @@ export interface TranslationDictionary {
   lobby: {
     title: string;
     subtitle: string;
-    selectVariant: string;
+    gameModeLabel: string;
+    damaModeName: string;
+    selectStake: string;
+    winnerPrizePreview: string;
+    drawRefundNote: string;
     selectTimeControl: string;
     entryCostPreview: string;
     insufficientBalanceTitle: string;
@@ -108,7 +110,6 @@ export interface TranslationDictionary {
     leaveQueueBtn: string;
     searchingQueue: string;
     practiceFreeBtn: string;
-    ethiopianPendingNotice: string;
     onlinePlayersTitle: string;
     searchPlaceholder: string;
     challengeBtn: string;
@@ -120,12 +121,18 @@ export interface TranslationDictionary {
     noOnlinePlayers: string;
     noChallenges: string;
     minutes: string;
+    maintenanceNotice: string;
+    matchmakingPausedNotice: string;
+    challengesPausedNotice: string;
+    practiceBotPausedNotice: string;
   };
   game: {
+    damaTitle: string;
     whitePlayer: string;
     blackPlayer: string;
     yourTurn: string;
     opponentTurn: string;
+    botThinking: string;
     waitingOpponent: string;
     gameFinished: string;
     resignBtn: string;
@@ -138,6 +145,7 @@ export interface TranslationDictionary {
     noMovesYet: string;
     mandatoryCaptureHint: string;
     rulesetVersionLabel: string;
+    stakeLabel: string;
     connected: string;
     reconnecting: string;
     disconnectedOpponent: string;
@@ -147,6 +155,7 @@ export interface TranslationDictionary {
     resultWin: string;
     resultLoss: string;
     resultDraw: string;
+    drawRefundBanner: string;
     resultResignation: string;
     resultTimeout: string;
   };
@@ -154,15 +163,38 @@ export interface TranslationDictionary {
     title: string;
     subtitle: string;
     currentBalance: string;
-    virtualOnlyBanner: string;
-    requestTitle: string;
-    requestSubtitle: string;
+    lockedBalance: string;
+    depositTab: string;
+    withdrawTab: string;
+    cbeMethod: string;
+    telebirrMethod: string;
+    noMethodsEnabled: string;
+    sendMoneyInstructions: string;
+    accountNumberLabel: string;
+    phoneNumberLabel: string;
+    accountHolderLabel: string;
+    telegramSupportPrompt: string;
+    telegramSupportBtn: string;
     amountLabel: string;
+    minDepositHint: string;
+    minWithdrawalHint: string;
+    transactionIdLabel: string;
+    transactionIdPlaceholder: string;
+    screenshotLabel: string;
+    screenshotHint: string;
+    proofRequirementNote: string;
     noteLabel: string;
-    submitRequestBtn: string;
-    requestSubmittedMsg: string;
-    myRequestsTitle: string;
+    submitDepositBtn: string;
+    depositSubmittedMsg: string;
+    withdrawAccountLabel: string;
+    withdrawHolderLabel: string;
+    withdrawLockNotice: string;
+    submitWithdrawBtn: string;
+    withdrawSubmittedMsg: string;
+    myDepositsTitle: string;
+    myWithdrawalsTitle: string;
     noRequests: string;
+    noWithdrawals: string;
     ledgerTitle: string;
     noTransactions: string;
     colType: string;
@@ -174,12 +206,18 @@ export interface TranslationDictionary {
     colDescription: string;
     cancelRequestBtn: string;
     adminReasonLabel: string;
+    depositsPausedNotice: string;
+    withdrawalsPausedNotice: string;
     txTypes: {
       ADMIN_CREDIT: string;
       ADMIN_DEBIT: string;
       GAME_ENTRY: string;
+      GAME_WIN_PAYOUT: string;
       GAME_REFUND: string;
       REQUEST_APPROVAL: string;
+      WITHDRAWAL_LOCK: string;
+      WITHDRAWAL_PAID: string;
+      WITHDRAWAL_REFUND: string;
       SYSTEM_ADJUSTMENT: string;
     };
     statuses: {
@@ -214,12 +252,7 @@ export interface TranslationDictionary {
   leaderboard: {
     title: string;
     subtitle: string;
-    globalTab: string;
-    russianTab: string;
-    ethiopianTab: string;
-    allTime: string;
-    monthly: string;
-    weekly: string;
+    damaTab: string;
     rankCol: string;
     playerCol: string;
     ratingCol: string;
@@ -253,6 +286,7 @@ export interface TranslationDictionary {
   admin: {
     title: string;
     subtitle: string;
+    roleLimitedNotice: string;
     tabs: {
       overview: string;
       wallets: string;
@@ -269,11 +303,38 @@ export interface TranslationDictionary {
       activeGames: string;
       completedGames: string;
       pendingCreditReqs: string;
+      pendingWithdrawals: string;
       openTickets: string;
+      openReports: string;
+      totalTournaments: string;
+      totalWalletBirr: string;
+      totalLockedBirr: string;
+      totalApprovedDepositsBirr: string;
+      totalPaidWithdrawalsBirr: string;
+    };
+    overviewMgmt: {
+      auditLogsTitle: string;
+      refreshBtn: string;
+      noLogs: string;
+    };
+    broadcast: {
+      title: string;
+      targetAll: string;
+      targetPlayer: string;
+      titleEnLabel: string;
+      titleAmLabel: string;
+      bodyEnLabel: string;
+      bodyAmLabel: string;
+      sendBtn: string;
+      sentSuccess: string;
     };
     walletMgmt: {
-      pendingRequests: string;
-      approveBtn: string;
+      pendingDeposits: string;
+      pendingWithdrawals: string;
+      viewScreenshotBtn: string;
+      payoutRefPlaceholder: string;
+      approveAndAddBtn: string;
+      approveAndMarkSentBtn: string;
       rejectBtn: string;
       manualAdjustTitle: string;
       selectPlayer: string;
@@ -287,24 +348,82 @@ export interface TranslationDictionary {
       exportCsvBtn: string;
       filterPlayer: string;
       filterType: string;
+      filterStatusPending: string;
+      filterStatusApproved: string;
+      filterStatusRejected: string;
     };
     rulesMgmt: {
       variantsTitle: string;
       enabledLabel: string;
       disabledLabel: string;
       toggleBtn: string;
-      ethiopianApprovalWarning: string;
-      approveEthiopianBtn: string;
       createDraftTitle: string;
       publishBtn: string;
-      archiveBtn: string;
       activeGameIsolationNote: string;
       versionHistory: string;
     };
+    usersMgmt: {
+      searchPlaceholder: string;
+      filterRole: string;
+      filterStatus: string;
+      adjustWalletBtn: string;
+      notifyBtn: string;
+      editRatingBtn: string;
+      suspendBtn: string;
+      restoreBtn: string;
+      reportsTitle: string;
+      markReviewedBtn: string;
+      takeActionBtn: string;
+      dismissBtn: string;
+    };
+    gamesMgmt: {
+      filterStatus: string;
+      cancelRefundBtn: string;
+      cancelReasonPlaceholder: string;
+      inspectBtn: string;
+      noGames: string;
+    };
+    tournamentsMgmt: {
+      title: string;
+      cancelAndRefundBtn: string;
+      cancelReasonPlaceholder: string;
+      cancelledSuccess: string;
+    };
+    supportMgmt: {
+      statusLabel: string;
+      replyPlaceholder: string;
+      updateBtn: string;
+      noTickets: string;
+    };
     settingsMgmt: {
+      platformControlsTitle: string;
+      maintenanceModeLabel: string;
+      practiceBotEnabledLabel: string;
+      allowMatchmakingLabel: string;
+      allowChallengesLabel: string;
+      allowDepositsLabel: string;
+      allowWithdrawalsLabel: string;
+      matchmakingRulesTitle: string;
+      allowedTimesLabel: string;
+      maxRatingGapLabel: string;
+      stakesTitle: string;
+      stakeAddPlaceholder: string;
+      addStakeBtn: string;
+      removeAllStakesBtn: string;
+      emptyStakesHint: string;
+      winnerPayoutPercent: string;
+      paymentMethodsTitle: string;
+      cbeEnabledLabel: string;
+      cbeAccountNumberLabel: string;
+      cbeAccountNameLabel: string;
+      telebirrEnabledLabel: string;
+      telebirrPhoneLabel: string;
+      telebirrNameLabel: string;
+      telegramSupportUrlLabel: string;
+      minDepositBirrLabel: string;
+      minWithdrawalBirrLabel: string;
       creditNameEn: string;
       creditNameAm: string;
-      defaultEntryFee: string;
       announcementEn: string;
       announcementAm: string;
       saveBtn: string;
@@ -321,5 +440,6 @@ export interface TranslationDictionary {
     search: string;
     status: string;
     actions: string;
+    all: string;
   };
 }

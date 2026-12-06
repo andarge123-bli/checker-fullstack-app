@@ -1,11 +1,10 @@
-import { AlertTriangle, Bot, Clock, Search, Swords, Users } from 'lucide-react';
-import React, { useCallback, useEffect, useState } from 'react';
+import { Bot, Clock, Coins, Search, Swords, Users } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext.tsx';
 import { formatLocalizedCredits, formatLocalizedNumber } from '../i18n/index.ts';
 
 export const LobbyView: React.FC = () => {
   const { me, bootstrap, t, language, authedFetch, openGame, setRoute, socket, refreshMe } = useApp();
-  const [variantCode, setVariantCode] = useState<'RUSSIAN' | 'ETHIOPIAN'>('RUSSIAN');
   const [timeControlSeconds, setTimeControlSeconds] = useState<number>(300);
   const [inQueue, setInQueue] = useState(false);
   const [players, setPlayers] = useState<any[]>([]);
@@ -18,14 +17,50 @@ export const LobbyView: React.FC = () => {
   const [busy, setBusy] = useState(false);
 
   const creditDisplay = bootstrap?.settings?.credit_display;
-  const entryFee = Number(bootstrap?.settings?.matchmaking?.defaultEntryFeeCredits ?? 10);
-  const allowedTimes: number[] = bootstrap?.settings?.matchmaking?.allowedTimeControls || [180, 300, 600, 900];
-  const currentBalance = me?.wallet?.balance ?? 0;
-  const insufficientBalance = currentBalance < entryFee;
+  const stakeOptions: number[] = useMemo(() => {
+    const raw = bootstrap?.settings?.matchmaking?.stakeOptions;
+    if (Array.isArray(raw)) {
+      return raw.map((n: any) => Number(n)).filter((n: number) => Number.isInteger(n) && n >= 0);
+    }
+    return [10, 25, 50, 100];
+  }, [bootstrap]);
 
-  const selectedVariantObj = bootstrap?.variants?.find((v) => v.code === variantCode);
-  const ethiopianPending =
-    variantCode === 'ETHIOPIAN' && selectedVariantObj?.implementationStatus !== 'VERIFIED';
+  const [selectedStake, setSelectedStake] = useState<number>(
+    stakeOptions.length > 0 ? stakeOptions[0] : 0
+  );
+
+  useEffect(() => {
+    if (stakeOptions.length === 0) {
+      setSelectedStake(0);
+    } else if (!stakeOptions.includes(selectedStake)) {
+      setSelectedStake(stakeOptions[0]);
+    }
+  }, [stakeOptions, selectedStake]);
+
+  const payoutPercent = Math.min(
+    100,
+    Math.max(1, Number(bootstrap?.settings?.matchmaking?.winnerPayoutPercent ?? 100))
+  );
+  const winnerPrize = Math.floor((selectedStake * 2 * payoutPercent) / 100);
+  const allowedTimes: number[] = useMemo(() => {
+    const raw = bootstrap?.settings?.matchmaking?.allowedTimeControls;
+    return Array.isArray(raw) && raw.length > 0 ? raw : [180, 300, 600, 900];
+  }, [bootstrap]);
+
+  useEffect(() => {
+    if (allowedTimes.length > 0 && !allowedTimes.includes(timeControlSeconds)) {
+      setTimeControlSeconds(allowedTimes[0]);
+    }
+  }, [allowedTimes, timeControlSeconds]);
+
+  const platformControls = bootstrap?.settings?.platform_controls || {};
+  const maintenanceMode = Boolean(platformControls.maintenanceMode);
+  const practiceBotEnabled = platformControls.practiceBotEnabled !== false;
+  const allowMatchmaking = platformControls.allowMatchmaking !== false;
+  const allowChallenges = platformControls.allowChallenges !== false;
+
+  const currentBalance = me?.wallet?.balance ?? 0;
+  const insufficientBalance = currentBalance < selectedStake;
 
   const loadLobbyData = useCallback(async () => {
     try {
@@ -67,7 +102,7 @@ export const LobbyView: React.FC = () => {
         '/api/v1/matchmaking/join',
         {
           method: 'POST',
-          body: JSON.stringify({ variantCode, timeControlSeconds }),
+          body: JSON.stringify({ timeControlSeconds, stakeAmount: selectedStake }),
         }
       );
       if (res.matched && res.game) {
@@ -94,7 +129,7 @@ export const LobbyView: React.FC = () => {
     try {
       const res = await authedFetch<{ game: { id: string } }>('/api/v1/games/practice', {
         method: 'POST',
-        body: JSON.stringify({ variantCode }),
+        body: JSON.stringify({}),
       });
       openGame(res.game.id);
     } catch (err: any) {
@@ -111,8 +146,8 @@ export const LobbyView: React.FC = () => {
         method: 'POST',
         body: JSON.stringify({
           challengedId: targetUserId,
-          variantCode,
           timeControlSeconds,
+          stakeAmount: selectedStake,
         }),
       });
       await loadLobbyData();
@@ -156,81 +191,105 @@ export const LobbyView: React.FC = () => {
         <p className="text-sm text-slate-500 dark:text-slate-400">{t.lobby.subtitle}</p>
       </div>
 
+      {maintenanceMode && (
+        <div className="p-4 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs sm:text-sm font-medium text-amber-800 dark:text-amber-200">
+          {t.lobby.maintenanceNotice}
+        </div>
+      )}
+
       {/* Matchmaking Setup */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-7 p-6 rounded-xl bg-white dark:bg-[#131924] border border-slate-200 dark:border-slate-800 space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="flex items-center justify-between gap-4 pb-3 border-b border-slate-200 dark:border-slate-800">
             <div>
-              <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
-                {t.lobby.selectVariant}
-              </label>
-              <div className="space-y-2">
-                {(bootstrap?.variants || []).map((v) => (
-                  <button
-                    key={v.code}
-                    type="button"
-                    disabled={!v.isEnabled}
-                    onClick={() => setVariantCode(v.code)}
-                    className={`w-full text-left p-3 rounded-lg border transition-colors ${
-                      variantCode === v.code
-                        ? 'border-emerald-500 bg-emerald-500/10'
-                        : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
-                    } ${!v.isEnabled ? 'opacity-50 cursor-not-allowed' : ''}`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-slate-900 dark:text-white">
-                        {language === 'am' ? v.nameAm : v.nameEn}
-                      </span>
-                      <span className="text-[11px] font-mono text-slate-500">
-                        {v.activeRulesetVersion}
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{t.lobby.gameModeLabel}</p>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                {t.lobby.damaModeName}
+              </h2>
             </div>
+            <span className="text-xs font-mono text-emerald-600 dark:text-emerald-400">
+              8×8 · Official
+            </span>
+          </div>
 
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
-                  {t.lobby.selectTimeControl}
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {allowedTimes.map((sec) => (
-                    <button
-                      key={sec}
-                      type="button"
-                      onClick={() => setTimeControlSeconds(sec)}
-                      className={`py-2.5 px-3 rounded-lg border text-sm font-mono tabular-nums flex items-center justify-center gap-1.5 transition-colors ${
-                        timeControlSeconds === sec
-                          ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold'
-                          : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <Clock className="w-3.5 h-3.5" />
-                      {Math.round(sec / 60)} {t.lobby.minutes}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                <span className="text-xs text-slate-600 dark:text-slate-400">
-                  {t.lobby.entryCostPreview}
-                </span>
-                <span className="text-sm font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400">
-                  {formatLocalizedCredits(entryFee, language, creditDisplay)}
-                </span>
-              </div>
+          {/* Stake Selector */}
+          <div className="space-y-2">
+            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400">
+              {t.lobby.selectStake}
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {stakeOptions.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedStake(0)}
+                  className="px-4 py-2 rounded-lg border border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-sm font-mono font-semibold"
+                >
+                  {formatLocalizedCredits(0, language, creditDisplay)}
+                </button>
+              ) : (
+                stakeOptions.map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => setSelectedStake(amt)}
+                    className={`px-4 py-2 rounded-lg border text-sm font-mono tabular-nums transition-colors whitespace-nowrap ${
+                      selectedStake === amt
+                        ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold'
+                        : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                    }`}
+                  >
+                    {formatLocalizedCredits(amt, language, creditDisplay)}
+                  </button>
+                ))
+              )}
             </div>
           </div>
 
-          {ethiopianPending && (
-            <div className="p-3.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-300 flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{t.lobby.ethiopianPendingNotice}</span>
+          {/* Time Control */}
+          <div className="space-y-2">
+            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400">
+              {t.lobby.selectTimeControl}
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {allowedTimes.map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => setTimeControlSeconds(sec)}
+                  className={`py-2.5 px-3 rounded-lg border text-sm font-mono tabular-nums flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                    timeControlSeconds === sec
+                      ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold'
+                      : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  {Math.round(sec / 60)} {t.lobby.minutes}
+                </button>
+              ))}
             </div>
-          )}
+          </div>
+
+          {/* Entry Cost & Winner Prize Summary */}
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-600 dark:text-slate-400">{t.lobby.entryCostPreview}</span>
+              <span className="font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400">
+                {formatLocalizedCredits(selectedStake, language, creditDisplay)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+                <Coins className="w-3.5 h-3.5 text-emerald-500" />
+                {t.lobby.winnerPrizePreview}
+              </span>
+              <span className="font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                {formatLocalizedCredits(winnerPrize, language, creditDisplay)}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200 dark:border-slate-800">
+              {t.lobby.drawRefundNote}
+            </p>
+          </div>
 
           {insufficientBalance && (
             <div className="p-4 rounded-xl border border-rose-500/40 bg-rose-500/10 space-y-2">
@@ -243,7 +302,7 @@ export const LobbyView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setRoute('wallet')}
-                className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold"
+                className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold whitespace-nowrap"
               >
                 {t.lobby.goToWalletBtn}
               </button>
@@ -256,11 +315,22 @@ export const LobbyView: React.FC = () => {
             </div>
           )}
 
+          {!maintenanceMode && !allowMatchmaking && (
+            <div className="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-300">
+              {t.lobby.matchmakingPausedNotice}
+            </div>
+          )}
+          {!maintenanceMode && !practiceBotEnabled && (
+            <div className="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-300">
+              {t.lobby.practiceBotPausedNotice}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-3 pt-1">
             {!inQueue ? (
               <button
                 type="button"
-                disabled={busy || insufficientBalance || ethiopianPending}
+                disabled={busy || insufficientBalance || maintenanceMode || !allowMatchmaking}
                 onClick={handleJoinQueue}
                 className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold transition-colors whitespace-nowrap"
               >
@@ -278,9 +348,9 @@ export const LobbyView: React.FC = () => {
 
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || maintenanceMode || !practiceBotEnabled}
               onClick={handlePracticeBot}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-medium transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-sm font-medium transition-colors whitespace-nowrap"
             >
               <Bot className="w-4 h-4 text-emerald-500" />
               {t.lobby.practiceFreeBtn}
@@ -311,7 +381,7 @@ export const LobbyView: React.FC = () => {
                       {c.challenger?.displayName || 'Player'}
                     </p>
                     <p className="text-xs font-mono text-slate-500">
-                      {c.variantCode} · {Math.round(c.timeControlSeconds / 60)}m ·{' '}
+                      {t.game.damaTitle} · {Math.round(c.timeControlSeconds / 60)}m ·{' '}
                       {formatLocalizedCredits(c.entryFeeCredits, language, creditDisplay)}
                     </p>
                   </div>
@@ -319,14 +389,14 @@ export const LobbyView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleRespondChallenge(c.id, true)}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap"
                     >
                       {t.lobby.acceptBtn}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleRespondChallenge(c.id, false)}
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium"
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium whitespace-nowrap"
                     >
                       {t.lobby.rejectBtn}
                     </button>
@@ -342,13 +412,16 @@ export const LobbyView: React.FC = () => {
                   <div className="min-w-0">
                     <p className="text-xs text-slate-500">{t.lobby.outgoingChallenges}</p>
                     <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
-                      {c.challenged?.displayName || 'Player'}
+                      {c.challenged?.displayName || 'Player'} ·{' '}
+                      <span className="font-mono">
+                        {formatLocalizedCredits(c.entryFeeCredits, language, creditDisplay)}
+                      </span>
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => handleCancelChallenge(c.id)}
-                    className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium"
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium whitespace-nowrap"
                   >
                     {t.lobby.cancelBtn}
                   </button>
@@ -380,6 +453,12 @@ export const LobbyView: React.FC = () => {
           </div>
         </div>
 
+        {!maintenanceMode && !allowChallenges && (
+          <div className="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-300">
+            {t.lobby.challengesPausedNotice}
+          </div>
+        )}
+
         {players.length === 0 ? (
           <p className="text-sm text-slate-500 dark:text-slate-400">{t.lobby.noOnlinePlayers}</p>
         ) : (
@@ -406,11 +485,11 @@ export const LobbyView: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  disabled={insufficientBalance || ethiopianPending}
+                  disabled={insufficientBalance || maintenanceMode || !allowChallenges}
                   onClick={() => handleChallengePlayer(p.userId)}
                   className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap"
                 >
-                  {t.lobby.challengeBtn}
+                  {t.lobby.challengeBtn} ({formatLocalizedCredits(selectedStake, language, creditDisplay)})
                 </button>
               </div>
             ))}
